@@ -57,6 +57,7 @@ public partial class StructureCanvas
     }
     private void MarkChanged(PlacedItem item)
     {
+        if (item.Kind != "Marker") exposedDeck = null;
         if (item.Kind != "Terrain") { solidDirty = true; return; }
         foreach (Point p in new[] { new Point(item.X, item.Z), new(item.X + 1, item.Z), new(item.X - 1, item.Z), new(item.X, item.Z + 1), new(item.X, item.Z - 1) })
             if (terrainCache.Remove(StructureIndex.Chunk(p), out var image)) image.Dispose();
@@ -78,6 +79,7 @@ public partial class StructureCanvas
             g.DrawLine(axis, origin.X, 0, origin.X, Height); g.DrawLine(axis, 0, origin.Y, Width, origin.Y);
         }
         DrawSolids(g, e.ClipRectangle);
+        if (ShowVacuumPreview) DrawVacuumPreview(g, e.ClipRectangle);
         if (ShowTurretExplosionRanges && VisibleLayers.Contains("Building"))
             foreach (var item in solids)
                 if (!removals.Contains(item)) DrawTurretExplosionRange(g, item, e.ClipRectangle);
@@ -268,13 +270,20 @@ public partial class StructureCanvas
                 if (dest.IntersectsWith(viewport)) g.DrawImage(TerrainChunk(chunk), dest);
             }
         }
-        if (drawSolids) DrawSolids(g, viewport);
+        if (drawSolids)
+        {
+            DrawSolids(g, viewport);
+            if (ShowVacuumPreview) DrawVacuumPreview(g, viewport);
+            if (ShowShieldRanges && VisibleLayers.Contains("Building"))
+                foreach (var item in solids)
+                    if (!removals.Contains(item)) DrawShieldRange(g, item, viewport);
+        }
     }
     private void DrawSolids(Graphics g, RectangleF viewport)
     {
         if (solidDirty)
         {
-            solids = Document.Items.Where(i => i.Kind != "Terrain" && !removals.Contains(i)).OrderBy(i => i.Kind == "Pawn" ? 1 : 0).ThenByDescending(i => i.Z).ToList();
+            solids = Document.Items.Where(i => i.Kind != "Terrain" && !removals.Contains(i)).OrderBy(StructureDocument.DrawOrder).ThenByDescending(i => i.Z).ToList();
             solidDirty = false;
         }
         foreach (var item in solids)
@@ -301,6 +310,8 @@ public partial class StructureCanvas
         CatalogItem entry = Catalog.Find(item.Kind, item.DefName);
         Rectangle rect = StructureDocument.Footprint(item, Catalog);
         PointF center = Screen(rect.Left + (rect.Width - 1) / 2f, rect.Top + (rect.Height - 1) / 2f);
+        if (item.Kind == "Roof") { DrawRoof(g, ScreenRect(rect), alpha); return; }
+        if (item.Kind == "Marker") { DrawMarker(g, item, center, alpha, linkedIndex); return; }
         if (entry == null)
         {
             // Unknown defs are marked by a compact graphic instead of a large

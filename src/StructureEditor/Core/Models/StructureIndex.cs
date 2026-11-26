@@ -5,12 +5,20 @@ internal sealed class StructureIndex
 {
     public const int ChunkSize = 16;
     public readonly Dictionary<Point, PlacedItem> Solid = new(), Terrain = new();
+    public readonly Dictionary<Point, PlacedItem> Roofs = new();
+    public readonly Dictionary<string, PlacedItem> Markers = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<Point, HashSet<PlacedItem>> TerrainChunks = new();
     private readonly Catalog catalog;
     public StructureIndex(Catalog catalog) => this.catalog = catalog;
     public static Point Chunk(Point cell) => new((int)Math.Floor(cell.X / (double)ChunkSize), (int)Math.Floor(cell.Y / (double)ChunkSize));
     public void Add(PlacedItem item)
     {
+        if (item.Kind == "Roof") { Roofs[new(item.X, item.Z)] = item; return; }
+        if (item.Kind == "Marker")
+        {
+            if (!string.IsNullOrWhiteSpace(item.DefName)) Markers[item.DefName] = item;
+            return;
+        }
         if (item.Kind == "Terrain")
         {
             Point cell = new(item.X, item.Z), chunk = Chunk(cell);
@@ -22,6 +30,17 @@ internal sealed class StructureIndex
     }
     public void Remove(PlacedItem item)
     {
+        if (item.Kind == "Roof")
+        {
+            Point cell = new(item.X, item.Z);
+            if (Roofs.GetValueOrDefault(cell) == item) Roofs.Remove(cell);
+            return;
+        }
+        if (item.Kind == "Marker")
+        {
+            if (item.DefName != null && Markers.GetValueOrDefault(item.DefName) == item) Markers.Remove(item.DefName);
+            return;
+        }
         if (item.Kind == "Terrain")
         {
             Point cell = new(item.X, item.Z), chunk = Chunk(cell);
@@ -33,6 +52,8 @@ internal sealed class StructureIndex
     }
     public PlacedItem Hit(Point cell, string layer)
     {
+        if (layer == "Roof") return Roofs.GetValueOrDefault(cell);
+        if (layer == "Marker") return Markers.Values.LastOrDefault(item => item.X == cell.X && item.Z == cell.Y);
         if (layer != "Terrain" && Solid.TryGetValue(cell, out var solid) && (layer == null || solid.Kind == layer)) return solid;
         return layer == null || layer == "Terrain" ? Terrain.GetValueOrDefault(cell) : null;
     }
@@ -49,14 +70,21 @@ internal sealed class StructureIndex
     public bool CanPlace(IEnumerable<PlacedItem> candidates, HashSet<PlacedItem> ignored = null, bool replaceTerrain = false, bool replaceSameBuildings = false)
     {
         var replaced = replaceSameBuildings ? ReplacedBuildings(candidates) : null;
-        HashSet<Point> occupied = new(), floors = new();
+        HashSet<Point> occupied = new(), floors = new(), roofs = new();
+        var markerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (PlacedItem item in candidates)
         {
-            if (item.Kind == "Terrain")
+            if (item.Kind == "Marker")
+            {
+                if (string.IsNullOrWhiteSpace(item.DefName) || !markerNames.Add(item.DefName)) return false;
+                if (Markers.TryGetValue(item.DefName, out var old) && ignored?.Contains(old) != true) return false;
+            }
+            else if (StructureDocument.IsSurface(item.Kind))
             {
                 Point p = new(item.X, item.Z);
-                if (!floors.Add(p)) return false;
-                if (!replaceTerrain && Terrain.TryGetValue(p, out var floor) && ignored?.Contains(floor) != true) return false;
+                bool roof = item.Kind == "Roof";
+                if (!(roof ? roofs : floors).Add(p)) return false;
+                if (!replaceTerrain && (roof ? Roofs : Terrain).TryGetValue(p, out var surface) && ignored?.Contains(surface) != true) return false;
             }
             else foreach (Point p in StructureDocument.Footprint(item, catalog).GetCells())
             {

@@ -34,6 +34,7 @@ public class CatalogItem
     public string LinkType { get; set; }
     public List<string> LinkFlags { get; set; } = new();
     public bool CanBeDormant { get; set; }
+    public bool IsAirtight { get; set; }
     public float? TurretExplosionRadius { get; set; }
     public float? ProximityTriggerRadius { get; set; }
     public float? DormantWakeRadius { get; set; }
@@ -75,6 +76,10 @@ public class Catalog : IDisposable
     private readonly Dictionary<string, List<CatalogItem>> byKind = new(), byPack = new(), byGroup = new(), byClusterGroup = new();
     private readonly Dictionary<CatalogItem, IReadOnlyList<MaterialItem>> compatibleMaterials = new();
     private int indexedCount = -1, indexedMaterials = -1;
+    private static readonly CatalogItem MarkerAsset = new()
+    {
+        Kind = "Marker", DefName = "Marker", Label = "命名锚点", Pack = "结构工程", Rotatable = false
+    };
     public Color MaterialColor(string def, Color fallback)
     {
         EnsureIndexes(); return def != null && materialColors.TryGetValue(def, out var color) ? color : fallback;
@@ -101,7 +106,12 @@ public class Catalog : IDisposable
         indexedCount = Items.Count; indexedMaterials = Materials.Count;
     }
     private void EnsureIndexes() { if (indexedCount != Items.Count || indexedMaterials != Materials.Count) RebuildIndexes(); }
-    public CatalogItem Find(string kind, string def) { EnsureIndexes(); return index.GetValueOrDefault((kind, def)); }
+    public CatalogItem Find(string kind, string def)
+    {
+        if (kind == "Marker") return MarkerAsset;
+        EnsureIndexes();
+        return index.GetValueOrDefault((kind, def));
+    }
     public string TextureFor(CatalogItem item, string stuff = null)
     {
         if (item.GraphicClass != "Graphic_Appearances") return item.Texture;
@@ -210,7 +220,7 @@ public class Catalog : IDisposable
                             string frameworkId = (string)definition.Element("defName");
                             if (frameworkId != null && definition.Name.LocalName == "StructureFramework.StructureDef") { StructureDefinitions[frameworkId] = new(definition); continue; }
                             if (frameworkId != null && definition.Name.LocalName == "StructureFramework.StructurePaletteDef") { PaletteDefinitions[frameworkId] = new(definition); continue; }
-                            if (definition.Name.LocalName is not ("ThingDef" or "PawnKindDef" or "TerrainDef")) continue;
+                            if (definition.Name.LocalName is not ("ThingDef" or "PawnKindDef" or "TerrainDef" or "RoofDef")) continue;
                             if (!Allowed(definition, packages)) continue;
                             XElement copy = new(definition);
                             foreach (XElement node in copy.Descendants().ToList()) if (!Allowed(node, packages)) node.Remove();
@@ -218,7 +228,7 @@ public class Catalog : IDisposable
                             string name = (string)copy.Attribute("Name");
                             string id = (string)copy.Element("defName");
                             if (name != null) named[type + ":" + name] = copy;
-                            if (id != null && type is "ThingDef" or "PawnKindDef" or "TerrainDef")
+                            if (id != null && type is "ThingDef" or "PawnKindDef" or "TerrainDef" or "RoofDef")
                             { raw[type + ":" + id] = copy; origins[type + ":" + id] = pack; sourceOrigins[type + ":" + id] = source; }
                         }
                     }
@@ -248,6 +258,13 @@ public class Catalog : IDisposable
                 if (type == "ThingDef" && (string)def.Element("category") == "Building") AddBuilding(def, pair.Key);
                 else if (type == "TerrainDef") AddTerrain(def, pair.Key);
                 else if (type == "PawnKindDef") AddPawn(def, pair.Key);
+                else if (type == "RoofDef")
+                {
+                    var roof = Make(def, "Roof", pair.Key, null);
+                    roof.Group = "屋顶";
+                    roof.Rotatable = false;
+                    Items.Add(roof);
+                }
             }
             catch (Exception e) { Warnings.Add(pair.Key + ": " + e.Message); }
         }
@@ -297,7 +314,7 @@ public class Catalog : IDisposable
         if (Directory.Exists(loose)) foreach (string f in Directory.EnumerateFiles(loose, "*.xml", SearchOption.AllDirectories))
         {
             string type = new DirectoryInfo(Path.GetDirectoryName(f)!).Name;
-            if (type is not ("ThingDef" or "PawnKindDef" or "TerrainDef")) continue;
+            if (type is not ("ThingDef" or "PawnKindDef" or "TerrainDef" or "RoofDef")) continue;
             try { ReadLabels(XDocument.Load(f), type); } catch { }
         }
         string archive = Path.Combine(folder, "Languages", "ChineseSimplified (简体中文).tar");
@@ -309,7 +326,7 @@ public class Catalog : IDisposable
         {
             if (entry.DataStream == null || !entry.Name.Contains("DefInjected/") || !entry.Name.EndsWith(".xml")) continue;
             string type = entry.Name.Split('/')[^2];
-            if (type is not ("ThingDef" or "PawnKindDef" or "TerrainDef")) continue;
+            if (type is not ("ThingDef" or "PawnKindDef" or "TerrainDef" or "RoofDef")) continue;
             try { ReadLabels(XDocument.Load(entry.DataStream), type); } catch { }
         }
     }
@@ -327,6 +344,7 @@ public class Catalog : IDisposable
         if (size.Length >= 2) { item.Width = Math.Max(1, (int)size[0]); item.Height = Math.Max(1, (int)size[1]); }
         item.Rotatable = (bool?)def.Element("rotatable") ?? true;
         item.CanBeDormant = SupportsDormancy(def);
+        item.IsAirtight = (bool?)def.Element("building")?.Element("isAirtight") == true;
         item.MaterialCategories = def.Element("stuffCategories")?.Elements("li").Select(e => e.Value).ToList() ?? new();
         string gun = (string)def.Element("building")?.Element("turretGunDef");
         item.Group = CatalogGrouping.Building(def);

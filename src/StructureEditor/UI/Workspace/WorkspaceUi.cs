@@ -18,6 +18,13 @@ public partial class MainForm
     internal static int MP_WorkspaceHeaderPixels(int dpi)
         => MP_SectionTabs.MP_RequiredHeaderPixels(dpi);
     private ComboBox MP_editLayerSelector;
+    private static readonly (string Kind, string Label)[] CanvasLayers =
+    [
+        (null, "全部"), ("Building", "建筑"), ("Pawn", "单位"), ("Terrain", "地形"),
+        ("Roof", "屋顶"), ("Marker", "锚点")
+    ];
+    private void SelectCanvasLayer(string kind) =>
+        MP_editLayerSelector.SelectedIndex = Array.FindIndex(CanvasLayers, layer => layer.Kind == kind);
     private void MP_CycleEditLayer(int step)
     {
         if (MP_editLayerSelector?.Items.Count is not > 0) return;
@@ -177,10 +184,13 @@ public partial class MainForm
             AccessibleName = "编辑图层",
             DropDownStyle = ComboBoxStyle.DropDownList,
             BackColor = MP_StudioTheme.Input, ForeColor = text };
-        MP_editLayerSelector.Items.AddRange(new object[] { "全部", "建筑", "单位", "地形" }); MP_editLayerSelector.SelectedIndex = 0;
+        MP_editLayerSelector.Items.AddRange(CanvasLayers.Select(layer => (object)layer.Label).ToArray());
+        MP_editLayerSelector.SelectedIndex = 0;
         MP_editLayerSelector.SelectedIndexChanged += (_, _) =>
         {
-            canvas.EditLayer = new[] { null, "Building", "Pawn", "Terrain" }[MP_editLayerSelector.SelectedIndex];
+            canvas.EditLayer = CanvasLayers[MP_editLayerSelector.SelectedIndex].Kind;
+            if (canvas.EditLayer is "Roof" or "Marker") canvas.VisibleLayers.Add(canvas.EditLayer);
+            canvas.Invalidate();
             selectionStatus.Text = "编辑图层：" + MP_editLayerSelector.Text;
         };
         ToolStrip MP_layerVisibilityBar = new()
@@ -193,9 +203,9 @@ public partial class MainForm
         {
             ForeColor = text, ToolTipText = "选择要显示的图层"
         };
-        foreach (var (kind, label) in new[] { ("Building", "建筑"), ("Pawn", "单位"), ("Terrain", "地形") })
+        foreach (var (kind, label) in CanvasLayers.Skip(1))
         {
-            ToolStripMenuItem item = new(label) { Checked = true, CheckOnClick = true };
+            ToolStripMenuItem item = new(label) { Checked = canvas.VisibleLayers.Contains(kind), CheckOnClick = true, Tag = kind };
             item.CheckedChanged += (_, _) =>
             {
                 if (item.Checked) canvas.VisibleLayers.Add(kind); else canvas.VisibleLayers.Remove(kind);
@@ -216,8 +226,7 @@ public partial class MainForm
             foreach (ToolStripMenuItem item in MP_visibleLayers.DropDownItems.OfType<ToolStripMenuItem>())
             {
                 if (item == MP_gridVisibility) { item.Checked = canvas.ShowGrid; continue; }
-                string kind = item.Text switch { "建筑" => "Building", "单位" => "Pawn", _ => "Terrain" };
-                item.Checked = canvas.VisibleLayers.Contains(kind);
+                if (item.Tag is string kind) item.Checked = canvas.VisibleLayers.Contains(kind);
             }
         };
         MP_layerVisibilityBar.Items.Add(MP_visibleLayers);

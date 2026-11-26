@@ -24,7 +24,7 @@ public partial class StructureCanvas
         ClearPastePreview(); previewSource = stamp; previewScale = cellSize; previewLayers = layers;
         previewLinks = new StructureIndex(Catalog);
         foreach (var item in stamp) previewLinks.Add(item);
-        previewOrder = stamp.Where(i => VisibleLayers.Contains(i.Kind)).OrderBy(i => i.Kind == "Terrain" ? 0 : i.Kind == "Pawn" ? 2 : 1).ThenByDescending(i => i.Z).ToList();
+        previewOrder = stamp.Where(i => VisibleLayers.Contains(i.Kind)).OrderBy(StructureDocument.DrawOrder).ThenByDescending(i => i.Z).ToList();
         if (previewOrder.Count == 0) return;
         previewBounds = VisualBounds(previewOrder[0]);
         foreach (var item in previewOrder.Skip(1)) previewBounds = RectangleF.Union(previewBounds, VisualBounds(item));

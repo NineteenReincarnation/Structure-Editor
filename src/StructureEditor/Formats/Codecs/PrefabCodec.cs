@@ -7,7 +7,9 @@ internal static class PrefabCodec
     private static readonly string[] rotations={"None","Clockwise","Opposite","Counterclockwise"};
     public static XElement Export(StructureDocument document,Catalog catalog)
     {
-        _=document.ToXml();
+        document.ValidateDefName();
+        if (document.Items.Any(i => i.Kind is "Roof" or "Marker"))
+            throw new InvalidOperationException("原版 Prefab 导出不能保留屋顶或锚点。");
         if(document.Items.Any(i=>i.Kind=="Pawn"))throw new InvalidOperationException("原版 PrefabDef 不支持 PawnKind 编组；请使用框架或 MP 兼容导出，未删除任何单位。");
         if(document.Items.Any(i=>i.FrameworkModifiers?.Count>0))throw new InvalidOperationException("原版 PrefabDef 无法保存框架对象扩展，请使用框架导出。");
         if (document.StartDormant || document.Items.Any(i=>i.StartDormant == true)

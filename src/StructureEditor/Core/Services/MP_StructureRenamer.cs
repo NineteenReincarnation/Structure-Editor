@@ -118,7 +118,7 @@ internal static class MP_StructureRenamer
             // Move hand-authored preview PNG files with the source project, so
             // the library doesn't lose the image after a DefName change.
             var directories = changes.Select(c => Path.GetDirectoryName(c.OldPath)!)
-                .Distinct(StringComparer.OrdinalIgnoreCase);
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (string folder in directories)
                 foreach (string suffix in new[] { ".png", "_preview.png", ".preview.png" })
                 {

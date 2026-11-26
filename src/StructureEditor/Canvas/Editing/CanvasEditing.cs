@@ -48,7 +48,7 @@ public partial class StructureCanvas : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public bool SelectionMode { get => Tool == CanvasTool.Select; set => Tool = value ? CanvasTool.Select : CanvasTool.Place; }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public string EditLayer { get => editLayer; set { editLayer = value; ClearSelection(); } }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public bool ShowGrid { get; set; } = true;
-    public HashSet<string> VisibleLayers { get; } = new() { "Terrain", "Building", "Pawn" };
+    public HashSet<string> VisibleLayers { get; } = new() { "Terrain", "Building", "Pawn", "Marker" };
     public PlacedItem Selected { get; private set; }
     public IReadOnlyCollection<PlacedItem> Selection => selection;
     public bool HasStamp => stamp?.Count > 0;
@@ -71,7 +71,7 @@ public partial class StructureCanvas : Control
     {
         index = new StructureIndex(Catalog);
         if (Document != null && Catalog != null) foreach (var item in Document.Items) index.Add(item);
-        removals.Clear(); solidDirty = true; ClearTerrainCache(); ClearPastePreview(); Invalidate();
+        removals.Clear(); solidDirty = true; exposedDeck = null; ClearTerrainCache(); ClearPastePreview(); Invalidate();
     }
     internal (PointF Origin, float Scale) CaptureView() => (origin, cellSize);
     internal void RestoreView(PointF position, float scale) { origin = position; cellSize = scale; Invalidate(); }
@@ -96,7 +96,7 @@ public partial class StructureCanvas : Control
         Rectangle cells = StructureDocument.Footprint(item, Catalog);
         RectangleF result = new(cells.Left - .5f, cells.Top - .5f, cells.Width, cells.Height);
         CatalogItem entry = Catalog.Find(item.Kind, item.DefName);
-        if (entry == null || item.Kind == "Terrain") return result;
+        if (entry == null || StructureDocument.IsSurface(item.Kind) || item.Kind == "Marker") return result;
         float w = entry.DrawX, h = entry.DrawZ;
         if (item.Rotation % 2 != 0 && entry.Rotatable && entry.GraphicClass != "Graphic_Multi" && !entry.Linked) (w, h) = (h, w);
         float x = cells.Left + (cells.Width - 1) / 2f, z = cells.Top + (cells.Height - 1) / 2f;
@@ -132,7 +132,44 @@ public partial class StructureCanvas : Control
         if (item != null && VisibleLayers.Contains(item.Kind)) return item;
         return (layer == null || layer == "Terrain") && VisibleLayers.Contains("Terrain") ? index.Terrain.GetValueOrDefault(cell) : null;
     }
-    public bool CanPlace(PlacedItem item, PlacedItem except = null) => index.CanPlace(new[] { item }, except == null ? null : new() { except }, item.Kind == "Terrain" && except == null, replaceSameBuildings: except == null);
+    public bool CanPlace(PlacedItem item, PlacedItem except = null) => index.CanPlace(new[] { item }, except == null ? null : new() { except }, StructureDocument.IsSurface(item.Kind) && except == null, replaceSameBuildings: except == null);
+
+    internal void UseMarkerBrush(string name)
+    {
+        if (Document == null) return;
+        if (string.IsNullOrWhiteSpace(name) || index.Markers.ContainsKey(name))
+            throw new InvalidOperationException("请输入结构中尚未使用的锚点名称。");
+        Brush = new CatalogItem { Kind = "Marker", DefName = name, Label = "命名锚点", Pack = "结构工程", Rotatable = false };
+        BrushRotation = 0;
+        BrushStuff = null;
+        Tool = CanvasTool.Place;
+        Focus();
+        Hint?.Invoke("点击目标格放置锚点：" + name);
+    }
+
+    internal void RenameSelectedMarker(string name)
+    {
+        if (Selected?.Kind != "Marker" || selection.Count != 1 || Selected.DefName == name) return;
+        var marker = Selected;
+        if (string.IsNullOrWhiteSpace(name)
+            || index.Markers.TryGetValue(name, out var existing) && existing != marker)
+            throw new InvalidOperationException("请输入结构中尚未使用的锚点名称。");
+        var facing = index.Markers.GetValueOrDefault(marker.DefName + ".Facing");
+        string facingName = name + ".Facing";
+        if (facing != null && index.Markers.TryGetValue(facingName, out existing) && existing != facing)
+            throw new InvalidOperationException("该锚点的朝向名称已被使用：" + facingName);
+        BeforeEdit();
+        index.Remove(marker);
+        marker.DefName = name;
+        index.Add(marker);
+        if (facing != null)
+        {
+            index.Remove(facing);
+            facing.DefName = facingName;
+            index.Add(facing);
+        }
+        EndGesture();
+    }
     private void SelectItems(IEnumerable<PlacedItem> items)
     {
         ICollection<PlacedItem> next = items as ICollection<PlacedItem> ?? items.ToArray();
@@ -205,11 +242,11 @@ public partial class StructureCanvas : Control
     private void PaintAt(Point cell)
     {
         if (!visited.Add(cell)) return;
-        if (erasing || Tool == CanvasTool.Erase) { var hit = At(cell, respectLayer: !erasing); if (hit != null) RemoveItem(hit); return; }
+        if (erasing || Tool == CanvasTool.Erase) { var hit = At(cell, respectLayer: !erasing || EditLayer is "Roof" or "Marker"); if (hit != null) RemoveItem(hit); return; }
         if (HasStamp) { PlaceStamp(cell); return; }
         if (Brush == null || !VisibleLayers.Contains(Brush.Kind)) return;
         var item = new PlacedItem { Kind = Brush.Kind, DefName = Brush.DefName, Stuff = BrushStuff, Rotation = BrushRotation, X = cell.X, Z = cell.Y, StartDormant = Brush.CanBeDormant ? BrushDormant : null };
-        if (!CanPlace(item)) { Hint?.Invoke("占地重叠，未放置。"); return; }
+        if (!CanPlace(item)) { Hint?.Invoke(item.Kind == "Marker" ? "此锚点名称已存在。" : "占地重叠，未放置。"); return; }
         var replaced = index.ReplacedBuildings(new[] { item });
         if (replaced.Count == 1)
         {
@@ -218,7 +255,8 @@ public partial class StructureCanvas : Control
                 && existing.StartDormant == item.StartDormant && (existing.FrameworkModifiers ?? new()).SequenceEqual(item.FrameworkModifiers)) return;
         }
         foreach (var oldBuilding in replaced) RemoveItem(oldBuilding);
-        if (item.Kind == "Terrain" && index.Terrain.TryGetValue(cell, out var old))
+        var surfaces = item.Kind == "Roof" ? index.Roofs : index.Terrain;
+        if (StructureDocument.IsSurface(item.Kind) && surfaces.TryGetValue(cell, out var old))
         {
             if (old.DefName == item.DefName) return;
             RemoveItem(old);
@@ -236,7 +274,7 @@ public partial class StructureCanvas : Control
     }
     public void PaintRectangle(Rectangle cells)
     {
-        if (Brush?.Kind != "Terrain" && Tool != CanvasTool.Erase) { Hint?.Invoke("矩形铺设用于地板；建筑请使用放置工具。"); return; }
+        if (!StructureDocument.IsSurface(Brush?.Kind) && Tool != CanvasTool.Erase) { Hint?.Invoke("矩形铺设用于地板和屋顶。"); return; }
         if ((long)cells.Width * cells.Height > 65536) { Hint?.Invoke("单次矩形最多 65536 格，请分区域铺设。"); return; }
         visited.Clear(); foreach (Point cell in cells.GetCells()) PaintAt(cell); EndGesture();
     }
@@ -282,7 +320,7 @@ public partial class StructureCanvas : Control
         }
         else if (Tool == CanvasTool.Rectangle)
         {
-            if (Brush?.Kind != "Terrain") { Hint?.Invoke("先选择地板素材，再拖动矩形。"); return; }
+            if (!StructureDocument.IsSurface(Brush?.Kind)) { Hint?.Invoke("先选择地板或屋顶素材，再拖动矩形。"); return; }
             rectangle = true; Capture = true;
         }
         else
@@ -300,7 +338,8 @@ public partial class StructureCanvas : Control
         Point grid = Grid(e.Location);
         if (grid == lastGrid) return;
         Hint?.Invoke($"({grid.X}, {grid.Y})  ·  {cellSize / 44:P0}  ·  选中 {selection.Count}  ·  " + (HasStamp ? "Q 逆时针 / E 顺时针旋转 · 左键放置" : "Shift 框选 / 空格拖动平移"));
-        if (erasing || painting && !HasStamp && (Brush?.Kind == "Terrain" || Brush?.Width == 1 && Brush?.Height == 1)) PaintLine(lastGrid, grid);
+        if (erasing || painting && !HasStamp && Brush?.Kind != "Marker"
+            && (StructureDocument.IsSurface(Brush?.Kind) || Brush?.Width == 1 && Brush?.Height == 1)) PaintLine(lastGrid, grid);
         if (dragging && dragOriginal != null)
         {
             var next = dragOriginal.Values.Select(i => { var c = i.Copy(); c.X += grid.X - gestureStart.X; c.Z += grid.Y - gestureStart.Y; return c; }).ToList();
@@ -435,7 +474,8 @@ public partial class StructureCanvas : Control
         foreach (var oldBuilding in index.ReplacedBuildings(next)) RemoveItem(oldBuilding);
         foreach (var item in next)
         {
-            if (item.Kind == "Terrain" && index.Terrain.TryGetValue(new(item.X, item.Z), out var old)) RemoveItem(old);
+            var surfaces = item.Kind == "Roof" ? index.Roofs : index.Terrain;
+            if (StructureDocument.IsSurface(item.Kind) && surfaces.TryGetValue(new(item.X, item.Z), out var old)) RemoveItem(old);
             AddItem(item);
         }
         SelectItems(next); if (!painting) EndGesture(); return true;
@@ -446,7 +486,7 @@ public partial class StructureCanvas : Control
     }
     private bool PickBrushAt(Point cell)
     {
-        var item = At(cell, respectLayer: false); if (item == null) return false;
+        var item = At(cell, respectLayer: EditLayer is "Roof" or "Marker"); if (item == null || item.Kind == "Marker") return false;
         FinishEdit();
         Brush = Catalog.Find(item.Kind, item.DefName); BrushStuff = item.Stuff; BrushRotation = item.Rotation; BrushDormant = item.StartDormant;
         Tool = CanvasTool.Place; ClearSelection(); SelectionChanged?.Invoke();

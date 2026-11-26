@@ -36,6 +36,7 @@ Structure-Editor/
 
 - 新导出的 XML 只使用 `StructureFramework.StructureDef`，旧 PrefabDef、MechProtocol XML 仍需可导入。项目 JSON 与旧有 DefName、休眠状态、旋转和物料语义保持兼容；不恢复已移除的结构分类字段。
 - `structures/` 是用户工程库。不得借重构删除、迁移、重命名其中的 JSON/XML，或写入机器专属绝对路径。导出不得覆盖无关 Def，重命名须同步关联文件并保留必要备份。
+- 屋顶与命名锚点作为独立图层保存在工程中，Framework XML 使用 `roofs` 和 `markers`。例如 `Dock` 与 `Dock.Facing` 形成方向箭头，两者都是普通坐标锚点。真空预览依据已绘制的甲板、屋顶和气密建筑，按门关闭估算连通性。
 - `app/` 只发布单文件 `StructureEditor.exe`。该程序依赖 Windows 上安装的 .NET 10 Desktop Runtime；无需散列 DLL、另外的启动器、ZIP 或 dist 包。 `app/` 仅由 CI 生成，代码改动不得直接提交二进制。
 - 不把游戏资源、用户设置、字体文件、临时文件、备份或历史版本更新记录纳入源码仓库。
 - 对第三方派生实现保留必要的归属及许可说明；尤其不得删除 [lilt MIT 声明](third-party/lilt.md)。

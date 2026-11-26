@@ -23,7 +23,7 @@ public partial class MainForm
         // actually perform: search, then progressively narrow the results.
         search.PlaceholderText = "搜索名称 / DefName"; search.BorderStyle = BorderStyle.FixedSingle; Row(search);
         scopeBox.Items.AddRange(new object[] { "全部素材", "常用", "收藏", "最近使用", "机械集群", "玩家模组", "原版与 DLC" }); scopeBox.SelectedIndex = 6;
-        kindBox.Items.AddRange(new object[] { "建筑", "单位", "地形", "全部类型" }); kindBox.SelectedIndex = 0;
+        kindBox.Items.AddRange(new object[] { "建筑", "单位", "地形", "屋顶", "全部类型" }); kindBox.SelectedIndex = 0;
         Picker("集合", scopeBox); Picker("类型", kindBox); Picker("分类", groupBox); Picker("来源", packBox);
         TableLayoutPanel buttons = new() { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = Padding.Empty };
         buttons.ColumnStyles.Add(new(SizeType.Percent, 50)); buttons.ColumnStyles.Add(new(SizeType.Percent, 50));
@@ -33,7 +33,7 @@ public partial class MainForm
         clear.Click += (_, _) =>
         {
             filtering = true;
-            try { scopeBox.SelectedIndex = 0; kindBox.SelectedIndex = 3; kindBox.Enabled = true; search.Clear(); if (packBox.Items.Count > 0) packBox.SelectedIndex = 0; if (groupBox.Items.Count > 0) groupBox.SelectedIndex = 0; }
+            try { scopeBox.SelectedIndex = 0; kindBox.SelectedIndex = kindBox.Items.Count - 1; kindBox.Enabled = true; search.Clear(); if (packBox.Items.Count > 0) packBox.SelectedIndex = 0; if (groupBox.Items.Count > 0) groupBox.SelectedIndex = 0; }
             finally { filtering = false; }
             RefreshPacks(); RefreshGroups(); FilterPalette();
         };

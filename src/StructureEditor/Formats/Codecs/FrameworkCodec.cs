@@ -6,26 +6,26 @@ internal static class FrameworkCodec
 {
     public const string PackageId = "nineteenreincarnation.structureframework";
     internal static bool UsesMpDormancy(StructureDocument doc, Catalog catalog, PlacedItem item) =>
-        item.Kind != "Terrain" && catalog?.Find(item.Kind,item.DefName)?.CanBeDormant == true
+        item.Kind is "Building" or "Pawn" && catalog?.Find(item.Kind,item.DefName)?.CanBeDormant == true
         && (doc.StartDormant || item.StartDormant.HasValue);
     internal static bool NeedsMpDormancy(StructureDocument doc, Catalog catalog) =>
         doc.Items.Any(i=>UsesMpDormancy(doc,catalog,i));
 
     public static XElement Export(StructureDocument document, Catalog catalog)
     {
-        _ = document.ToXml();
+        document.ValidateDefName();
         var root = new XElement("StructureFramework.StructureDef", new XElement("defName",document.DefName),new XElement("label",document.Label),new XElement("description",document.Description??""),new XElement("schemaVersion",1));
         if(!string.IsNullOrEmpty(document.FrameworkPlacement))root.Add(new XElement("placement",document.FrameworkPlacement));
         if(document.FrameworkTags?.Count>0)root.Add(new XElement("tags",document.FrameworkTags.Select(t=>new XElement("li",t))));
         var requirements = ExportDependencies.Resolve(document,catalog,"Framework").Where(s=>!s.PackageId.Equals(PackageId,StringComparison.OrdinalIgnoreCase)).ToList();
         if(requirements.Count>0)root.Add(new XElement("requiredPackages",requirements.Select(s=>new XElement("li",s.PackageId))));
-        foreach (var (kind,list,field) in new[]{("Building","things","thingDef"),("Pawn","pawns","pawnKind"),("Terrain","terrain","terrainDef")})
+        foreach (var (kind,list,field) in new[]{("Building","things","thingDef"),("Pawn","pawns","pawnKind"),("Terrain","terrain","terrainDef"),("Roof","roofs","roofDef")})
         {
             var entries = new XElement(list);
             foreach(var item in document.Items.Where(i=>i.Kind==kind))
             {
                 var entry = new XElement("li",new XElement(field,item.DefName),new XElement("position",$"({item.X},0,{item.Z})"));
-                if(kind!="Terrain")entry.Add(new XElement("rotation",item.Rotation));
+                if(!StructureDocument.IsSurface(kind))entry.Add(new XElement("rotation",item.Rotation));
                 if(kind=="Building"&&!string.IsNullOrEmpty(item.Stuff))entry.Add(new XElement("stuffDef",item.Stuff));
                 var modifiers = new XElement("modifiers");
                 foreach(string xml in item.FrameworkModifiers ?? new())modifiers.Add(XElement.Parse(xml));
@@ -35,6 +35,13 @@ internal static class FrameworkCodec
             }
             if(entries.HasElements)root.Add(entries);
         }
+        var markers = document.Items.Where(item => item.Kind == "Marker").ToList();
+        if (markers.Any(item => string.IsNullOrWhiteSpace(item.DefName))
+            || markers.Select(item => item.DefName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != markers.Count)
+            throw new InvalidDataException("锚点名称不能为空或重复。");
+        if (markers.Count > 0)
+            root.Add(new XElement("markers", markers.Select(item => new XElement("li",
+                new XElement("name", item.DefName), new XElement("position", $"({item.X},0,{item.Z})")))));
         return root;
     }
     public static StructureDocument Import(XElement root,Catalog catalog=null,XElement fileRoot=null)
@@ -54,11 +61,11 @@ internal static class FrameworkCodec
             int authoredRotation=(int?)entry.Element("rotation")??0;
             if(authoredRotation<0||authoredRotation>3)throw new InvalidDataException("旋转值必须为 0～3。");
             Point pos=Rotate(local,rotation);pos.Offset(offset);int rot=((int?)entry.Element("rotation")??0)+rotation;
-            foreach(var(kind,field)in new[]{("Building","thingDef"),("Pawn","pawnKind"),("Terrain","terrainDef")})
+            foreach(var(kind,field)in new[]{("Building","thingDef"),("Pawn","pawnKind"),("Terrain","terrainDef"),("Roof","roofDef")})
             {
                 string id=(string)entry.Element(field);if(string.IsNullOrEmpty(id))continue;
                 if((int?)entry.Element("stackCount") is int stack&&stack!=1)throw new InvalidDataException("编辑器暂不支持堆叠物品数量，未导入该结构。");
-                var item=new PlacedItem{Kind=kind,DefName=id,Stuff=(string)entry.Element("stuffDef"),X=pos.X,Z=pos.Y,Rotation=rot%4};
+                var item=new PlacedItem{Kind=kind,DefName=id,Stuff=(string)entry.Element("stuffDef"),X=pos.X,Z=pos.Y,Rotation=StructureDocument.IsSurface(kind)?0:rot%4};
                 foreach(var modifier in entry.Element("modifiers")?.Elements()??Enumerable.Empty<XElement>())
                 {
                     if((string)modifier.Attribute("Class")=="StructureFramework.Integrations.MPDormancyModifier"){document.EnableMPCompatibility=true;item.StartDormant=(bool?)modifier.Element("dormant")??false;}
@@ -66,7 +73,6 @@ internal static class FrameworkCodec
                 }
                 document.Items.Add(item);
             }
-            if(entry.Element("roofDef")!=null)throw new InvalidDataException("此结构含屋顶层；当前编辑器未提供屋顶图层，未导入以避免丢失数据。");
         }
         void Expand(XElement def,Point offset,int rotation)
         {
@@ -75,7 +81,7 @@ internal static class FrameworkCodec
             if((int?)def.Element("schemaVersion") is int schema&&schema!=1)throw new InvalidDataException("不支持的框架结构版本："+schema);
             string id=(string)def.Element("defName")??"";
             if(!path.Add(id))throw new InvalidDataException("循环嵌套结构："+id);
-            if(def.Element("modExtensions")?.HasElements==true||def.Element("markers")?.HasElements==true)throw new InvalidDataException("此结构包含自定义扩展或命名锚点；当前编辑器不能完整编辑，未导入以避免丢失数据。");
+            if(def.Element("modExtensions")?.HasElements==true)throw new InvalidDataException("此结构包含自定义扩展；未导入以避免丢失数据。");
             var symbols=new Dictionary<string,XElement>();string palette=(string)def.Element("palette");
             if(!string.IsNullOrEmpty(palette))foreach(var symbol in (Find(palette,true)??throw new InvalidDataException("缺少共享调色板："+palette)).Element("symbols")?.Elements()??Enumerable.Empty<XElement>())symbols[symbol.Name.LocalName=="li"?(string)symbol.Element("symbol"):symbol.Name.LocalName]=symbol;
             foreach(var symbol in def.Element("symbols")?.Elements()??Enumerable.Empty<XElement>())symbols[symbol.Name.LocalName=="li"?(string)symbol.Element("symbol"):symbol.Name.LocalName]=symbol;
@@ -84,6 +90,15 @@ internal static class FrameworkCodec
             for(int z=0;z<h;z++)for(int x=0;x<rows[z].Length;x++)
             {string key=rows[z][x].ToString();if(key=="."||key==" ")continue;if(!symbols.TryGetValue(key,out var symbol))throw new InvalidDataException("未定义布局符号："+key);Add(symbol,new(x0+x,z0+h-1-z),offset,rotation);}
             foreach(string list in new[]{"things","pawns","terrain","roofs"})foreach(var entry in def.Element(list)?.Elements("li")??Enumerable.Empty<XElement>())Add(entry,Position(entry.Element("position")),offset,rotation);
+            foreach (var marker in def.Element("markers")?.Elements("li") ?? Enumerable.Empty<XElement>())
+            {
+                CheckFields(marker, "name", "position");
+                string name = ((string)marker.Element("name"))?.Trim();
+                if (string.IsNullOrEmpty(name)) throw new InvalidDataException("锚点名称不能为空。");
+                Point cell = Rotate(Position(marker.Element("position")), rotation);
+                cell.Offset(offset);
+                document.Items.Add(new PlacedItem { Kind = "Marker", DefName = name, X = cell.X, Z = cell.Y });
+            }
             foreach(var include in def.Element("includes")?.Elements("li")??Enumerable.Empty<XElement>())
             {
                 CheckFields(include,"structure","position","rotation");int childRotation=(int?)include.Element("rotation")??0;
@@ -94,7 +109,11 @@ internal static class FrameworkCodec
             }
             path.Remove(id);
         }
-        Expand(root,Point.Empty,0);return document;
+        Expand(root,Point.Empty,0);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (document.Items.Any(item => item.Kind == "Marker" && !names.Add(item.DefName)))
+            throw new InvalidDataException("结构含重复锚点名称。");
+        return document;
     }
     internal static Point Position(XElement element)
     {

@@ -29,7 +29,7 @@ public partial class MainForm
         updating = true;
         try
         {
-            string name = item.Label + "\n" + item.DefName;
+            string name = item.Label + "\n" + (placed?.DefName ?? item.DefName);
             if (selectedName.Text != name) selectedName.Text = name;
             string info = $"来源：{item.Pack}\n占地 {item.Width} × {item.Height}  ·  {(placed == null ? "当前笔刷" : $"已选 {canvas.Selection.Count} 个对象")}";
             if (selectedInfo.Text != info) selectedInfo.Text = info;

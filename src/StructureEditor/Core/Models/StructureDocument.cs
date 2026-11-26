@@ -37,15 +37,26 @@ public class StructureDocument
     public string FrameworkPlacement { get; set; }
     public List<string> FrameworkTags { get; set; } = new();
     public List<PlacedItem> Items { get; set; } = new();
+    internal static bool IsSurface(string kind) => kind is "Terrain" or "Roof";
+    internal static int DrawOrder(PlacedItem item) => item.Kind switch
+    {
+        "Terrain" => 0, "Building" => 1, "Pawn" => 2, "Roof" => 3, "Marker" => 4, _ => 1
+    };
     public StructureDocument Copy() => new()
     {
         FormatVersion = FormatVersion, DefName = DefName, Label = Label, Description = Description, StartDormant = StartDormant, ExportProfile = ExportProfile, EnableMPCompatibility = EnableMPCompatibility, TemplateBounds = TemplateBounds, PrefabRotations = PrefabRotations, PrefabEdgeOnly = PrefabEdgeOnly,
         Items = Items.Select(i => i.Copy()).ToList(), RequiredPackages = new(RequiredPackages ?? new()), FrameworkPlacement = FrameworkPlacement, FrameworkTags = new(FrameworkTags ?? new()),
         AutoExportOnSave = AutoExportOnSave, XmlExportDirectory = XmlExportDirectory
     };
-    public XElement ToXml(bool legacy = false)
+    internal void ValidateDefName()
     {
         if (!Regex.IsMatch(DefName ?? "", @"^[A-Za-z_][A-Za-z0-9_]*$")) throw new InvalidOperationException("标识须使用英文字母、数字和下划线，不能以数字开头。");
+    }
+    public XElement ToXml(bool legacy = false)
+    {
+        ValidateDefName();
+        if (Items.Any(item => item.Kind is "Roof" or "Marker"))
+            throw new InvalidOperationException("旧结构 XML 无法保留屋顶和锚点，请使用 Structure Framework XML。");
         if (legacy && !DefName.StartsWith("MP_")) throw new InvalidOperationException("兼容导出要求标识使用 MP_ 前缀；通用工程不受此限制。");
         if (legacy && DefName.StartsWith("MP_Cluster_", StringComparison.Ordinal))
         {
@@ -74,8 +85,10 @@ public class StructureDocument
     }
     public void Save(string path)
     {
+        ValidateDefName();
+        bool isJson = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+        XDocument xml = isJson ? null : new XDocument(new XDeclaration("1.0", "utf-8", null), new XElement("Defs", ToXml()));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        XDocument xml = new(new XDeclaration("1.0", "utf-8", null), new XElement("Defs", ToXml()));
         if (File.Exists(path))
         {
             string backup = Path.Combine(Program.DataDirectory, "Backups");
@@ -83,7 +96,7 @@ public class StructureDocument
             File.Copy(path, Path.Combine(backup, Path.GetFileNameWithoutExtension(path) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + Path.GetExtension(path)));
         }
         string temp = path + ".writing";
-        if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) File.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true })); else xml.Save(temp);
+        if (isJson) File.WriteAllText(temp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true })); else xml.Save(temp);
         File.Move(temp, path, true);
     }
     public static StructureDocument Load(string path, Catalog catalog = null, string definitionName = null)
@@ -130,9 +143,16 @@ public class StructureDocument
     {
         List<string> issues = new();
         if (Items.Count == 0) issues.Add("结构为空。");
-        HashSet<Point> buildings = new(), pawns = new(), terrain = new();
+        HashSet<Point> buildings = new(), pawns = new(), terrain = new(), roofs = new();
+        var markerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (PlacedItem item in Items)
         {
+            if (item.Kind == "Marker")
+            {
+                if (string.IsNullOrWhiteSpace(item.DefName)) issues.Add("锚点名称不能为空。");
+                else if (!markerNames.Add(item.DefName)) issues.Add("锚点名称重复：" + item.DefName);
+                continue;
+            }
             CatalogItem entry = catalog.Find(item.Kind, item.DefName);
             if (entry == null) { issues.Add("缺少 Def：" + item.DefName); continue; }
             if (item.StartDormant.HasValue && !entry.CanBeDormant) issues.Add("对象不支持休眠：" + item.DefName);
@@ -143,6 +163,7 @@ public class StructureDocument
             }
             else if (item.Kind == "Pawn" && !pawns.Add(new Point(item.X, item.Z))) issues.Add("单位位置重复。");
             else if (item.Kind == "Terrain" && !terrain.Add(new Point(item.X, item.Z))) issues.Add("地板位置重复。");
+            else if (item.Kind == "Roof" && !roofs.Add(new Point(item.X, item.Z))) issues.Add("屋顶位置重复。");
         }
         if (pawns.Any(buildings.Contains)) issues.Add("单位与建筑占地重叠。");
         return issues.Distinct().ToList();
@@ -151,7 +172,7 @@ public class StructureDocument
     {
         CatalogItem entry = catalog.Find(item.Kind, item.DefName);
         int w = entry?.Width ?? 1, h = entry?.Height ?? 1;
-        if (item.Kind != "Building") w = h = 1;
+        if (item.Kind != "Building") return new Rectangle(item.X, item.Z, 1, 1);
         if (item.Rotation % 2 != 0) (w, h) = (h, w);
         // Matches GenAdj.OccupiedRect's even-size orientation bias.
         int x = item.X - (w - 1) / 2, z = item.Z - (h - 1) / 2;
