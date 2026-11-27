@@ -8,29 +8,22 @@ internal sealed class MP_RaidWealthStore
     internal const long Wan = 10_000;
     internal const long AxisMaximum = 100 * Wan;
     private const string FileName = "MP_RaidWealthThresholds.xml";
-    private const string LegacyFileName = "Mod_MechProtocol_MechProtocolMod.xml";
-    private readonly string configDirectory, preferredLegacyPath;
+    private readonly string configDirectory, modFolder;
     internal string FilePath { get; }
 
     internal MP_RaidWealthStore(string configDirectory, string modFolder = null)
     {
         this.configDirectory = configDirectory;
         FilePath = Path.Combine(configDirectory, FileName);
-        preferredLegacyPath = string.IsNullOrWhiteSpace(modFolder)
-            ? Path.Combine(configDirectory, LegacyFileName)
-            : Path.Combine(configDirectory, $"Mod_{modFolder}_MechProtocolMod.xml");
+        this.modFolder = modFolder;
     }
 
     internal Dictionary<string, long> Load()
     {
         if (File.Exists(FilePath)) return ReadThresholdFile();
         var result = new Dictionary<string, long>(StringComparer.Ordinal);
-        string legacyPath = FindLegacyPath();
-        if (legacyPath == null) return result;
-
-        XElement settings = ReadXml(legacyPath)?.Element("ModSettings");
-        if (settings == null) throw new InvalidDataException("无法识别 MechProtocol 的旧设置文件。");
-        XElement thresholds = settings.Element("MP_RaidWealthThresholds");
+        XElement settings = MP_ProfileXml.ReadLegacy(configDirectory, modFolder);
+        XElement thresholds = settings?.Element("MP_RaidWealthThresholds");
         if (thresholds == null || !thresholds.HasElements) return result;
 
         var keys = thresholds.Element("keys")?.Elements("li").ToArray();
@@ -52,21 +45,9 @@ internal sealed class MP_RaidWealthStore
         return result;
     }
 
-    private string FindLegacyPath()
-    {
-        if (File.Exists(preferredLegacyPath)) return preferredLegacyPath;
-        string standard = Path.Combine(configDirectory, LegacyFileName);
-        if (File.Exists(standard)) return standard;
-        if (!Directory.Exists(configDirectory)) return null;
-        string[] candidates = Directory.EnumerateFiles(configDirectory, "Mod_*_MechProtocolMod.xml").Take(2).ToArray();
-        if (candidates.Length > 1)
-            throw new InvalidDataException("找到多份旧财富配置。请先在素材来源中加载所使用的 MechProtocol 模组。");
-        return candidates.FirstOrDefault();
-    }
-
     private Dictionary<string, long> ReadThresholdFile()
     {
-        XElement root = ReadXml(FilePath);
+        XElement root = MP_ProfileXml.Read(FilePath);
         if (root?.Name != "RaidWealthThresholds" || (string)root.Attribute("version") != "1")
             throw new InvalidDataException("无法识别袭击财富线配置格式。");
 
@@ -82,38 +63,18 @@ internal sealed class MP_RaidWealthStore
         return result;
     }
 
-    private static XElement ReadXml(string path)
-    {
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return XDocument.Load(input).Root;
-    }
-
     internal void Save(IReadOnlyDictionary<string, long> draft, IReadOnlyDictionary<string, long> baseline)
     {
         if (draft.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value <= 0))
             throw new InvalidDataException("无法保存无效的袭击财富门槛。");
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-        using var writeLock = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite,
-            FileShare.None, 1, FileOptions.DeleteOnClose);
-        if (!Same(Load(), baseline))
-            throw new IOException("财富配置已在其他窗口修改。可用「放弃更改」重新读取配置。");
-
-        string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+        MP_ProfileXml.Write(FilePath, () =>
         {
-            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                var xml = new XDocument(new XElement("RaidWealthThresholds", new XAttribute("version", 1),
-                    draft.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
-                        new XElement("threshold", new XAttribute("defName", pair.Key), new XAttribute("amount", pair.Value)))));
-                xml.Save(output);
-            }
-            File.Move(temporary, FilePath, true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+            if (!Same(Load(), baseline))
+                throw new IOException("财富配置已在其他窗口修改。可用「放弃更改」重新读取配置。");
+            return new XElement("RaidWealthThresholds", new XAttribute("version", 1),
+                draft.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
+                    new XElement("threshold", new XAttribute("defName", pair.Key), new XAttribute("amount", pair.Value))));
+        });
     }
 
     internal static bool Same(IReadOnlyDictionary<string, long> left, IReadOnlyDictionary<string, long> right)

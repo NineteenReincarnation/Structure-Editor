@@ -38,7 +38,7 @@ public partial class MainForm
     private void UpdateTitle()
     {
         string next = "Structure Editor · 结构工坊 — " +
-            (InRaidWealth ? "袭击财富线" : document.Label + (dirty ? " *" : ""));
+            (InRaidWealth ? (InRaidRoster ? "袭击编组" : "袭击财富线") : document.Label + (dirty ? " *" : ""));
         // Moving one item can generate many canvas change notifications.
         // Tab layout and naming preview only need refreshing on a title change.
         if (Text != next)

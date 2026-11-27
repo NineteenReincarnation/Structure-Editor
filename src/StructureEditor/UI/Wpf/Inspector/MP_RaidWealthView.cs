@@ -20,7 +20,7 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
     private readonly List<WC.Image> paletteImages = new();
     private readonly Stack<(string Id, long Previous)> undo = new();
     private string selected;
-    private long first, last;
+    private long band;
     private int filter;
 
     internal bool HasEdits => PendingInput || !Store.Same(baseline, draft);
@@ -44,6 +44,73 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
     }
 
     internal void FocusSearch() => search.Focus();
+
+    internal void FocusSelection()
+    {
+        if (!FocusUnit(selected, false)) search.Focus();
+    }
+
+    private bool FocusUnit(string id, bool inGallery)
+    {
+        var panel = inGallery ? (WC.Panel)cards : palette;
+        WC.Button button = panel.Children.OfType<WC.Button>().FirstOrDefault(row => Equals(row.Tag, id));
+        if (button == null) return false;
+        button.Focus();
+        button.BringIntoView();
+        return true;
+    }
+
+    internal bool HandleKey(Keys key)
+    {
+        var input = WI.Keyboard.FocusedElement as WC.TextBox;
+        bool typing = input != null && IsAncestorOf(input);
+        switch (key)
+        {
+            case Keys.Control | Keys.S: Save(); return true;
+            case Keys.Control | Keys.F: FocusSearch(); return true;
+            case Keys.Control | Keys.Z:
+                if (typing && input.CanUndo) return false;
+                Undo();
+                if (!typing) FocusSelection();
+                return true;
+            case Keys.Escape when typing: FocusSelection(); return true;
+            case Keys.F6 when !typing: axis.FocusBar(band); return true;
+        }
+        if (typing) return false;
+        bool fromGallery = cards.IsKeyboardFocusWithin;
+        if (key is Keys.A or Keys.Left or Keys.D or Keys.Right || axis.OwnsFocus && key is Keys.W or Keys.S or Keys.Up or Keys.Down)
+        {
+            int direction = key is Keys.A or Keys.Left or Keys.W or Keys.Up ? -1 : 1;
+            if (fromGallery && StepUnit(direction, true)) return true;
+            long[] amounts = draft.Values.Distinct().Order().ToArray();
+            int next = StepIndex(Array.IndexOf(amounts, band), direction, amounts.Length);
+            if (next >= 0) OpenBand(amounts[next]);
+            return true;
+        }
+        if (key is Keys.W or Keys.Up or Keys.S or Keys.Down)
+        {
+            int direction = key is Keys.W or Keys.Up ? -1 : 1;
+            int step = fromGallery ? Math.Max(1, cards.Columns) * direction : direction;
+            if (!StepUnit(step, fromGallery) && fromGallery) FocusSelection();
+            return true;
+        }
+        return false;
+    }
+
+    private bool StepUnit(int step, bool inGallery)
+    {
+        var panel = inGallery ? (WC.Panel)cards : palette;
+        string[] units = panel.Children.OfType<WC.Button>().Select(button => (string)button.Tag).ToArray();
+        int current = Array.IndexOf(units, selected);
+        int next = StepIndex(current, step, units.Length);
+        if (next < 0 || (inGallery && next == current)) return false;
+        Select(units[next], inGallery);
+        FocusUnit(selected, inGallery);
+        return true;
+    }
+
+    internal static int StepIndex(int current, int step, int count)
+        => count == 0 ? -1 : current < 0 ? step >= 0 ? 0 : count - 1 : Math.Clamp(current + step, 0, count - 1);
 
     internal void RefreshConfiguration(Func<Dictionary<string, long>> read,
         Action<IReadOnlyDictionary<string, long>, IReadOnlyDictionary<string, long>> save)
@@ -79,31 +146,29 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
         long amount = draft.ContainsValue(10 * Store.Wan) ? 10 * Store.Wan : draft.Values
             .GroupBy(value => value).OrderByDescending(group => group.Count()).ThenBy(group => group.Key)
             .Select(group => group.Key).FirstOrDefault();
-        first = last = amount;
+        band = amount;
         selected = UnitIds().FirstOrDefault(id => Threshold(id) == amount);
     }
 
     private IEnumerable<string> UnitIds() => assets.Keys.Union(draft.Keys, StringComparer.Ordinal)
         .OrderBy(UnitName, StringComparer.CurrentCultureIgnoreCase).ThenBy(id => id, StringComparer.Ordinal);
 
-    private void OpenBand(long minimum, long maximum)
+    private void OpenBand(long amount)
     {
         if (!CommitInput()) return;
-        first = minimum;
-        last = maximum;
-        if (!InBand(Threshold(selected))) selected = UnitIds().FirstOrDefault(id => InBand(Threshold(id)));
+        band = amount;
+        if (Threshold(selected) != amount) selected = UnitIds().FirstOrDefault(id => Threshold(id) == amount);
         Refresh();
+        axis.FocusBar(band);
     }
 
-    private bool InBand(long amount) => amount > 0 && amount >= first && amount <= last;
-
-    private void Select(string id, bool keepBand)
+    private void Select(string id, bool fromGallery)
     {
-        if (!CommitInput()) return;
-        if (id == selected && (keepBand || first == last)) return;
+        if (!CommitInput() || id == selected && band == Threshold(id)) return;
         selected = id;
-        if (!keepBand) first = last = Threshold(id);
+        band = Threshold(id);
         Refresh();
+        FocusUnit(id, fromGallery);
     }
 
     private bool CommitInput()
@@ -132,7 +197,7 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
         if (amount == 0) draft.Remove(id);
         else draft[id] = amount;
         selected = assets.ContainsKey(id) || draft.ContainsKey(id) ? id : null;
-        first = last = selected == null ? 0 : amount;
+        band = selected == null ? 0 : amount;
         feedback.Text = "";
         Refresh();
     }
@@ -183,7 +248,7 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
         undo.Clear();
         UseCatalog(catalog);
         if (selected == null || (!assets.ContainsKey(selected) && !draft.ContainsKey(selected))) ChooseInitialBand();
-        else first = last = Threshold(selected);
+        else band = Threshold(selected);
         feedback.Text = "";
         Refresh();
     }
@@ -194,44 +259,14 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
     {
         pendingImages.Clear();
         long amount = Threshold(selected);
-        axis.ShowAmounts(draft.Values, first, last, amount);
-        var groups = draft.Values.GroupBy(value => value).OrderBy(group => group.Key).ToArray();
+        axis.ShowAmounts(draft.Values, band);
         total.Text = $"{draft.Count} 台已设门槛";
-        groupCount.Text = $"{groups.Length} 个档位";
-        int outside = draft.Values.Count(value => value > Store.AxisMaximum);
-        overflow.Text = outside > 0 ? $"100w+ · {outside} 台" : "";
+        groupCount.Text = $"{draft.Values.Distinct().Count()} 个档位";
         RefreshPalette();
-        chips.Children.Clear();
-        foreach (var group in groups)
-        {
-            long value = group.Key;
-            string title = Store.Format(value);
-            var chip = Action("", () => OpenBand(value, value));
-            var chipLabel = new WC.StackPanel { Orientation = WC.Orientation.Horizontal };
-            chipLabel.Children.Add(new WC.TextBlock { Text = title });
-            chipLabel.Children.Add(new WC.TextBlock { Text = group.Count().ToString(), Margin = new W.Thickness(8, 0, 0, 0), Opacity = .72 });
-            chip.Content = chipLabel;
-            chip.Margin = new W.Thickness(0, 0, 6, 6);
-            chip.Padding = new W.Thickness(8, 3, 8, 3);
-            chip.ToolTip = $"{title} 档 · {group.Count()} 台";
-            WA.AutomationProperties.SetName(chip, (string)chip.ToolTip);
-            PaintChoice(chip, first == value && last == value, InBand(value));
-            chips.Children.Add(chip);
-            if (first == value && last == value) chip.Loaded += (_, _) => chip.BringIntoView();
-        }
-        if (groups.Length == 0) chips.Children.Add(Copy("暂无已设置的档位", 12, true));
-
         cards.Children.Clear();
-        string[] shown = UnitIds().Where(id => last > 0 ? InBand(Threshold(id)) : id == selected)
-            .OrderBy(Threshold).ToArray();
-        bandTitle.Text = last == 0 ? "未设门槛" : first == last ? $"{Store.Format(first)} 档 · {shown.Length} 台"
-            : $"{MP_RaidWealthAxis.BandLabel(first, last)} 区间 · {shown.Length} 台";
-        foreach (string id in shown)
-        {
-            var card = UnitRow(id, true);
-            cards.Children.Add(card);
-            if (id == selected) card.Loaded += (_, _) => card.BringIntoView();
-        }
+        string[] shown = UnitIds().Where(id => band > 0 ? Threshold(id) == band : id == selected).ToArray();
+        bandTitle.Text = band == 0 ? "未设门槛" : $"{Store.Format(band)} 档 · {shown.Length} 台";
+        foreach (string id in shown) cards.Children.Add(UnitRow(id, true));
         emptyGallery.Text = shown.Length == 0 ? "从机械体库选择单位并设置门槛。" : "";
         emptyGallery.Visibility = shown.Length == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
         UpdateInspector(amount, pendingInput);
@@ -268,6 +303,7 @@ internal sealed partial class MP_RaidWealthView : WC.UserControl
         button.Margin = card ? new W.Thickness(0, 0, 8, 8) : new W.Thickness(0, 0, 0, 2);
         button.Height = card ? GalleryTileHeight : 46;
         button.HorizontalContentAlignment = W.HorizontalAlignment.Stretch;
+        button.Tag = id;
         button.ToolTip = asset == null ? id + " · 素材未加载" : $"{id}\n{asset.Pack}";
         string wealth = Threshold(id) > 0 ? Store.Format(Threshold(id)) : "未设";
         WA.AutomationProperties.SetName(button, UnitName(id) + " " + wealth);

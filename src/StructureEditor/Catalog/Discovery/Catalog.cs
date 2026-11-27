@@ -289,7 +289,7 @@ public class Catalog : IDisposable
         // XML inheritance trees are loading scratch data, not a runtime catalog cache.
         raw.Clear(); named.Clear(); resolved.Clear(); origins.Clear(); sourceOrigins.Clear(); labels.Clear();
     }
-    private static bool Allowed(XElement e, HashSet<string> packages)
+    internal static bool Allowed(XElement e, HashSet<string> packages)
     {
         string req = (string)e.Attribute("MayRequire");
         string any = (string)e.Attribute("MayRequireAnyOf");

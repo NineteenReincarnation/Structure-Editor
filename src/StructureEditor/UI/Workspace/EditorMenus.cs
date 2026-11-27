@@ -53,7 +53,7 @@ public partial class MainForm
         };
         AddMenuAction(view, "适合窗口", canvas.CenterView, Keys.Control | Keys.D0); AddMenuAction(view, "实际大小（100%）", () => canvas.ZoomAtCenter(1, true), Keys.Control | Keys.D1); AddMenuAction(view, "放大", () => canvas.ZoomAtCenter(1.2f), Keys.Control | Keys.Oemplus); AddMenuAction(view, "缩小", () => canvas.ZoomAtCenter(1 / 1.2f), Keys.Control | Keys.OemMinus); AddMenuAction(view, "显示 / 隐藏网格", () => { canvas.ShowGrid = !canvas.ShowGrid; canvas.Invalidate(); }, Keys.G);
         AddMenuAction(window, "结构编辑", () => SelectPrimaryWorkspace(false), Keys.Control | Keys.Shift | Keys.D1);
-        AddMenuAction(window, "袭击财富线", () => SelectPrimaryWorkspace(true), Keys.Control | Keys.Shift | Keys.D2);
+        AddMenuAction(window, "袭击设置", () => SelectPrimaryWorkspace(true), Keys.Control | Keys.Shift | Keys.D2);
         window.DropDownItems.Add(new ToolStripSeparator());
         var libraryAction = AddMenuAction(window, "素材库", () => librarySplit.Panel1Collapsed = !librarySplit.Panel1Collapsed);
         var inspectorAction = AddMenuAction(window, "属性面板", ToggleInspector);

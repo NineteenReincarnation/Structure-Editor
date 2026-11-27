@@ -13,6 +13,7 @@ internal static class StudioRaidWealthChecks
         try
         {
             CheckStore(folder.FullName);
+            CheckRosterProfile(folder.FullName);
             CheckMainWindow(folder.FullName);
         }
         finally
@@ -56,19 +57,21 @@ internal static class StudioRaidWealthChecks
     {
         var axis = new MP_RaidWealthAxis();
         var size = new W.Size(380, 160);
+        axis.ShowAmounts(Enumerable.Repeat(100_000L, 30).Concat(new[] { 81_000L, 100_000L, 101_000L, 1_000_000L, 1_200_000L }), 100_000);
         axis.Measure(size);
         axis.Arrange(new W.Rect(size));
-        axis.ShowAmounts(Enumerable.Repeat(100_000L, 30)
-            .Concat(Enumerable.Range(81, 30).Select(value => 1000L * value))
-            .Append(1_000_000L).Append(1_200_000L), 100_000, 100_000, 100_000);
-        var markers = axis.Children.OfType<WC.Button>().ToArray();
-        var ten = markers.Single(button => WA.AutomationProperties.GetName(button).StartsWith("10w"));
-        Need((string)ten.Content == "41" && markers.Sum(button => int.Parse((string)button.Content)) == 61,
-            "The histogram must assign exact boundaries once and exclude wealth beyond 100w.");
-        (long First, long Last) opened = default;
-        axis.BandSelected += (first, last) => opened = (first, last);
+        axis.UpdateLayout();
+        var markers = Descendants(axis).OfType<WC.Button>()
+            .Where(button => WA.AutomationProperties.GetName(button).EndsWith(" 台")).ToArray();
+        var ten = markers.Single(button => WA.AutomationProperties.GetName(button) == "10w · 31 台");
+        Need(markers.Any(button => WA.AutomationProperties.GetName(button) == "10.1w · 1 台") &&
+            markers.Any(button => WA.AutomationProperties.GetName(button) == "120w · 1 台") &&
+            markers.Sum(button => int.Parse((string)button.Content)) == 35,
+            "The histogram must give every exact amount its own bar, including decimals and over 100w.");
+        long opened = 0;
+        axis.BandSelected += amount => opened = amount;
         ten.RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
-        Need(opened == (100_000, 199_999), "A histogram bar must open precisely the range it counted.");
+        Need(opened == 100_000, "A histogram bar must open precisely the wealth it counted.");
         double right = 0;
         foreach (WC.Button button in markers.OrderBy(WC.Canvas.GetLeft))
         {
@@ -76,6 +79,43 @@ internal static class StudioRaidWealthChecks
             Need(left >= right && left + button.Width <= size.Width, "Histogram bars must not overlap or clip.");
             right = left + button.Width;
         }
+    }
+
+    private static void CheckRosterProfile(string folder)
+    {
+        string legacy = Path.Combine(folder, "Mod_Workshop_MechProtocolMod.xml");
+        const string contents = """
+            <SettingsBlock><ModSettings><MP_UnitRosters><overrides>
+              <li><scope>Ordinary:MP_DropMixed</scope><unit>MP_FleshScyther</unit><package>Anno.MechProtocol</package>
+                <values><keys><li>weight</li><li>enabled</li></keys><values><li>0.5</li><li>False</li></values></values></li>
+              <li><scope>Cocoon</scope><unit>MissingPawn</unit><package>mod.absent</package>
+                <values><keys><li>family</li></keys><values><li>Custom</li></values></values></li>
+            </overrides></MP_UnitRosters><Unrelated>True</Unrelated></ModSettings></SettingsBlock>
+            """;
+        File.WriteAllText(legacy, contents);
+        var profile = new StructureEditor.Compatibility.MP_RosterProfile(folder, null);
+        var prior = profile.Load();
+        Need(prior.Get("Ordinary:MP_DropMixed", "MP_FleshMilitor", "weight") == "0.5" &&
+            prior.Entries[("Cocoon", "MissingPawn")].Package == "mod.absent",
+            "Desktop rosters must migrate exact legacy scalars, aliases and missing packages.");
+        var view = new MP_RaidRosterView(profile, null, null, new StudioPaths(), _ => true);
+        Descendants(view).OfType<WC.Button>().Single(button => Equals(button.Content, "单位参数"))
+            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
+        var boxes = Descendants(view).OfType<WC.TextBox>().ToArray();
+        boxes.Single(box => box.Text == "0.5").Text = "7.25";
+        Need(view.HasEdits && view.Save() && profile.Load().Get("Ordinary:MP_DropMixed", "MP_FleshMilitor", "weight") == "7.25",
+            "The roster workspace must save edits through the standalone profile.");
+        var current = profile.Load();
+        Need(current.Get("Cocoon", "MissingPawn", "family") == "Custom" && File.ReadAllText(legacy) == contents,
+            "The standalone file must preserve missing records and leave ModSettings byte-identical.");
+        try
+        {
+            profile.Save(prior, prior);
+            throw new InvalidOperationException("A stale roster draft overwrote the new file.");
+        }
+        catch (IOException) { }
+        profile.Save(new StructureEditor.Compatibility.MP_RosterOverrides(), current);
+        Need(profile.Load().Entries.Count == 0, "An empty standalone roster must override legacy customizations.");
     }
 
     private static void CheckView()
@@ -92,14 +132,12 @@ internal static class StudioRaidWealthChecks
         view.UpdateLayout();
         var controls = Descendants(view).ToArray();
         Need(controls.OfType<WC.TextBlock>().Any(text => text.Text == "10w 档 · 2 台"), "The view must open the 10w list.");
-        Need(controls.OfType<WC.Button>().Any(button => WA.AutomationProperties.GetName(button) == "120w 档 · 1 台"),
+        Need(controls.OfType<WC.Button>().Any(button => WA.AutomationProperties.GetName(button) == "120w · 1 台"),
             "Thresholds past the histogram must still have exact, selectable entries.");
-        controls.OfType<WC.Button>().Single(button => WA.AutomationProperties.GetName(button) == "11w 档 · 1 台")
-            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
+        Need(view.HandleKey(Keys.Right), "The main-window shortcut route must handle Right.");
         Need(Descendants(view).OfType<WC.TextBlock>().Any(text => text.Text == "11w 档 · 1 台"),
-            "Selecting an exact chip must replace the gallery with that exact group.");
-        controls.OfType<WC.Button>().Single(button => WA.AutomationProperties.GetName(button) == "10w 档 · 2 台")
-            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
+            "Right must select the next exact threshold.");
+        Need(view.HandleKey(Keys.A), "A must select the previous exact threshold.");
         var input = controls.OfType<WC.TextBox>().Single(box => box.Text == "10w");
         input.Text = "12.5w";
         Need(view.HasEdits, "A pending threshold must be protected from accidental close.");
@@ -109,6 +147,11 @@ internal static class StudioRaidWealthChecks
             "Save must apply an exact pending edit and keep the workspace open.");
         input.Text = "14w";
         Need(view.Save() && disk["First"] == 140_000 && !view.HasEdits, "The workspace must support successive saves.");
+        input.Text = "15w";
+        controls.OfType<WC.Button>().Single(button => Equals(button.Content, "设置门槛"))
+            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
+        Need(view.HasEdits && view.HandleKey(Keys.Control | Keys.Z) && !view.HasEdits,
+            "Ctrl+Z must undo a staged threshold in the active wealth workspace.");
     }
 
     private static void CheckMainWindow(string folder)
@@ -120,7 +163,7 @@ internal static class StudioRaidWealthChecks
             var store = new Store(folder);
             store.Save(new Dictionary<string, long> { ["FixturePawn"] = 100_000 }, store.Load());
             using var catalog = new Catalog();
-            using var form = new MainForm();
+            using var form = new ShortcutForm();
             var document = new StructureDocument { DefName = "SE_WealthWorkspaceFixture" };
             form.BindForChecks(catalog, document);
             var workspaces = (MP_SectionTabs)form.Controls.Find("PrimaryWorkspaces", true).Single();
@@ -135,11 +178,28 @@ internal static class StudioRaidWealthChecks
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
             Need(ReferenceEquals(canvas.Document, document), "Switching workspaces must keep the same structure document.");
             form.SelectPrimaryWorkspace(true);
-            Need(workspaces.MP_SelectedPageTitle == "袭击财富线" && ReferenceEquals(view, host.Child)
+            Need(workspaces.MP_SelectedPageTitle == "袭击设置" && ReferenceEquals(view, host.Child)
                 && input.Text == "15w" && view.HasEdits && store.Load()["FixturePawn"] == 100_000,
                 "Switching to the structure workspace must preserve the wealth draft without saving it.");
+            var raidPages = (MP_SectionTabs)form.Controls.Find("RaidSettingsPages", true).Single();
+            raidPages.SelectedIndex = 1;
+            var roster = (System.Windows.Forms.Integration.ElementHost)form.Controls.Find("RaidRosterWorkspace", true).Single();
+            Need(form.InRaidRoster && roster.Child is MP_RaidRosterView, "Raid rosters must open inside the main window.");
+            raidPages.SelectedIndex = 0;
+            Need(ReferenceEquals(view, host.Child) && view.HasEdits, "The roster tab must not replace an unsaved wealth draft.");
+            Need(form.Dispatch(Keys.Control | Keys.Z) && input.Text == "10w" && !view.HasEdits,
+                "The native form shortcut path must undo a pending wealth edit across page switches.");
         }
         finally { Program.Paths = originalPaths; }
+    }
+
+    private sealed class ShortcutForm : MainForm
+    {
+        internal bool Dispatch(Keys keys)
+        {
+            Message message = default;
+            return ProcessCmdKey(ref message, keys);
+        }
     }
 
     private static IEnumerable<W.DependencyObject> Descendants(W.DependencyObject root)

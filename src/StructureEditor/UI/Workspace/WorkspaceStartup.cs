@@ -85,6 +85,7 @@ public partial class MainForm
             catalog = loaded; loaded = null; asyncThumbnails = true;
             catalog.Textures.TextureReady += TextureArrived;
             raidWealthView?.SetCatalog(catalog);
+            if (raidRosterView != null) raidRosterView.SetCatalog(catalog, RaidProfilePaths().ModRoot, Program.Paths);
             canvas.AsyncTextures = true; canvas.Catalog = catalog; ApplyBranding(catalog.Textures);
             if (!borrowedCatalog) previous?.Dispose();
             bool restoreWorkspace = restore && ReferenceEquals(originalDocument, document) && currentFile == null && !dirty;

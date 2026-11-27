@@ -11,11 +11,10 @@ internal sealed partial class MP_RaidWealthView
 {
     private readonly MP_RaidWealthAxis axis = new();
     private readonly WC.StackPanel palette = new();
-    private readonly WC.WrapPanel chips = new();
     private readonly WC.Primitives.UniformGrid cards = new() { VerticalAlignment = W.VerticalAlignment.Top };
     private readonly WC.TextBox search = Input("搜索机械体"), exact = Input("财富门槛（w）");
     private readonly WC.TextBlock libraryCount = Copy("", 12, true), bandTitle = Copy("", 19), emptyGallery = Copy("", 13, true);
-    private readonly WC.TextBlock total = Copy("", 13), groupCount = Copy("", 13, true), overflow = Copy("", 13, true);
+    private readonly WC.TextBlock total = Copy("", 13), groupCount = Copy("", 13, true);
     private readonly WC.TextBlock unitTitle = Copy("", 19), unitId = Copy("", 12, true), unitSource = Copy("", 12, true);
     private readonly WC.TextBlock feedback = Copy("", 13), draftState = Copy("", 13, true), noPortrait = Copy("暂无缩略图", 12, true);
     private readonly WC.TextBlock unset = Copy("未设", 18, true);
@@ -82,15 +81,11 @@ internal sealed partial class MP_RaidWealthView
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (WI.Keyboard.Modifiers != WI.ModifierKeys.Control) return;
-            switch (e.Key)
-            {
-                case WI.Key.S: Save(); break;
-                case WI.Key.F: FocusSearch(); break;
-                case WI.Key.Z when e.OriginalSource is not WC.Primitives.TextBoxBase: Undo(); break;
-                default: return;
-            }
-            e.Handled = true;
+            var key = (Keys)WI.KeyInterop.VirtualKeyFromKey(e.Key);
+            if (WI.Keyboard.Modifiers.HasFlag(WI.ModifierKeys.Control)) key |= Keys.Control;
+            if (WI.Keyboard.Modifiers.HasFlag(WI.ModifierKeys.Shift)) key |= Keys.Shift;
+            if (WI.Keyboard.Modifiers.HasFlag(WI.ModifierKeys.Alt)) key |= Keys.Alt;
+            e.Handled = HandleKey(key);
         };
         axis.BandSelected += OpenBand;
         axis.AmountSelected += amount => ChangeAmount(selected, amount);
@@ -135,7 +130,7 @@ internal sealed partial class MP_RaidWealthView
     private WC.Grid BuildDistribution()
     {
         var center = new WC.Grid();
-        for (int i = 0; i < 3; i++) center.RowDefinitions.Add(new WC.RowDefinition { Height = W.GridLength.Auto });
+        for (int i = 0; i < 2; i++) center.RowDefinitions.Add(new WC.RowDefinition { Height = W.GridLength.Auto });
         center.RowDefinitions.Add(new WC.RowDefinition());
 
         var title = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 9) };
@@ -146,32 +141,21 @@ internal sealed partial class MP_RaidWealthView
         Dock(title, metrics, WC.Dock.Right);
         title.Children.Add(Copy("财富分布", 21));
         Put(center, title, 0);
-        axis.ToolTip = "点柱条查看财富区间。点底部刻度或拖入机械体可按 1w 设置门槛。";
+        axis.ToolTip = "点击柱条查看精确门槛。也可以将机械体拖到任一柱条。";
         Put(center, axis, 1);
 
-        var thresholds = new WC.DockPanel { Margin = new W.Thickness(0, 9, 0, 6) };
-        var chipHeader = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 4) };
-        Dock(chipHeader, overflow, WC.Dock.Right);
-        chipHeader.Children.Add(Copy("精确档位", 14));
-        Dock(thresholds, chipHeader, WC.Dock.Top);
-        var chipView = Scroll(chips);
-        chipView.MaxHeight = 76;
-        thresholds.Children.Add(chipView);
-        Put(center, thresholds, 2);
-
         var gallery = new WC.DockPanel();
-        bandTitle.Margin = new W.Thickness(0, 2, 0, 6);
+        bandTitle.Margin = new W.Thickness(0, 12, 0, 8);
         Dock(gallery, bandTitle, WC.Dock.Top);
         var cardView = Scroll(cards);
         cardView.Children.Add(emptyGallery);
         cardView.SizeChanged += (_, _) => cards.Columns = Math.Max(1, (int)((cardView.ActualWidth - 12) / 150));
         gallery.Children.Add(cardView);
-        Put(center, gallery, 3);
+        Put(center, gallery, 2);
 
         center.SizeChanged += (_, _) =>
         {
             groupCount.Visibility = center.ActualWidth < 318 ? W.Visibility.Collapsed : W.Visibility.Visible;
-            chipView.MaxHeight = center.ActualHeight < 435 ? 36 : 76;
         };
         return center;
     }
@@ -303,13 +287,13 @@ internal sealed partial class MP_RaidWealthView
         };
     }
 
-    internal static WC.Border LoadFailure(string error, Action reload)
+    internal static WC.Border LoadFailure(string error, Action reload, string title = "财富配置读取失败")
     {
         var panel = new WC.StackPanel { Width = 420, VerticalAlignment = W.VerticalAlignment.Center };
         var message = Copy(error, 14, true);
         message.TextWrapping = W.TextWrapping.Wrap;
         message.Margin = new W.Thickness(0, 8, 0, 12);
-        panel.Children.Add(Copy("财富配置读取失败", 21));
+        panel.Children.Add(Copy(title, 21));
         panel.Children.Add(message);
         var retry = Action("重新读取", reload);
         retry.HorizontalAlignment = W.HorizontalAlignment.Left;
@@ -319,7 +303,7 @@ internal sealed partial class MP_RaidWealthView
         return frame;
     }
 
-    private static WC.TextBox Input(string name)
+    internal static WC.TextBox Input(string name)
     {
         var box = new WC.TextBox
         {
@@ -331,14 +315,14 @@ internal sealed partial class MP_RaidWealthView
         return box;
     }
 
-    private static WC.TextBlock Copy(string value, double size, bool muted = false) => new()
+    internal static WC.TextBlock Copy(string value, double size, bool muted = false) => new()
     {
         Text = value, FontSize = size, VerticalAlignment = W.VerticalAlignment.Center,
         Foreground = MP_StudioTheme.Brush(muted ? MP_StudioTheme.Secondary : MP_StudioTheme.Text),
         FontFamily = MP_LiltTheme.WpfFont
     };
 
-    private static void PaintChoice(WC.Button button, bool selected, bool inRange = false)
+    internal static void PaintChoice(WC.Button button, bool selected, bool inRange = false)
     {
         button.Background = selected ? MP_StudioTheme.Brush(MP_StudioTheme.Active)
             : inRange ? MP_StudioTheme.Brush(45, MP_StudioTheme.Accent) : MP_StudioTheme.Brush(MP_StudioTheme.PanelRaised);
@@ -388,7 +372,7 @@ internal sealed partial class MP_RaidWealthView
         return style;
     }
 
-    private static WC.Grid Scroll(W.UIElement content)
+    internal static WC.Grid Scroll(W.UIElement content)
     {
         var grid = new WC.Grid { ClipToBounds = true };
         var scroller = new WC.ScrollViewer { Content = content, VerticalScrollBarVisibility = WC.ScrollBarVisibility.Hidden,

@@ -95,9 +95,13 @@ public partial class MainForm
         }
         if (InRaidWealth)
         {
-            if (keyData == (Keys.Control | Keys.S)) { raidWealthView?.Save(); return true; }
-            if (keyData == (Keys.Control | Keys.F)) { raidWealthView?.FocusSearch(); return true; }
-            if (keyData == Keys.F5) { if (raidWealthView == null) ShowRaidWealthWorkspace(); else LoadCatalog(); return true; }
+            if (HandleRaidKey(keyData)) return true;
+            if (keyData == Keys.F5)
+            {
+                if (InRaidRoster ? raidRosterView == null : raidWealthView == null) ShowCurrentRaidPage();
+                else LoadCatalog();
+                return true;
+            }
             return base.ProcessCmdKey(ref msg, keyData);
         }
         if (keyData == (Keys.Control | Keys.W)) { Safe(CloseWorkspaceDocument); return true; }
