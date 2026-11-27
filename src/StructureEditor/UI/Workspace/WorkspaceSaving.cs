@@ -12,7 +12,12 @@ public partial class MainForm
     {
         using FolderBrowserDialog dialog=new(){Description="选择工程保存目录",SelectedPath=OutputFolder,UseDescriptionForTitle=true};
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        Program.Paths.SaveDirectory=dialog.SelectedPath;Program.SavePaths();saveLocationChanged=true;RefreshSaveLocation();status.Text="工程保存目录："+dialog.SelectedPath;
+        Program.SetDefaultSaveDirectory(dialog.SelectedPath);
+        Program.Paths.SaveDirectory = dialog.SelectedPath;
+        Program.SavePaths();
+        saveLocationChanged = true;
+        RefreshSaveLocation();
+        status.Text = "工程保存目录：" + dialog.SelectedPath;
     }
     private string ResolveSavePath()
     {

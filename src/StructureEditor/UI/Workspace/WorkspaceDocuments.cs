@@ -74,7 +74,8 @@ public partial class MainForm
     {
         var roots = (catalog?.Sources.Select(s => s.Root) ?? Enumerable.Empty<string>())
             .Concat(Program.Paths.ExtraMods).Append(Program.Paths.ModRoot);
-        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Program.StructureLibraryFolder, OutputFolder };
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { Program.StructureLibraryFolder, OutputFolder, Program.Paths.SaveDirectory };
         if (currentFile != null) folders.Add(Path.GetDirectoryName(Path.GetFullPath(currentFile))!);
         if (!string.IsNullOrWhiteSpace(document.XmlExportDirectory)) folders.Add(document.XmlExportDirectory);
         foreach (var session in documents)

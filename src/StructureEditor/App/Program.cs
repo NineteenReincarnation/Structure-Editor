@@ -12,12 +12,13 @@ internal static partial class Program
     private static void Main(string[] args)
     {
         Directory.CreateDirectory(DataDirectory);
+        selfTest = args.Contains("--self-test") || args.Contains("--ui-smoke-test");
+        if (!selfTest) LoadDefaultSaveDirectory();
         try { Paths = File.Exists(SettingsFile) ? JsonSerializer.Deserialize<StudioPaths>(File.ReadAllText(SettingsFile)) ?? new() : new(); }
         catch { Paths = new(); }
         if (string.IsNullOrWhiteSpace(Paths.GameRoot)) Paths.GameRoot = FindGame();
         int gameArgument = Array.IndexOf(args, "--game");
         if (gameArgument >= 0 && gameArgument + 1 < args.Length) Paths.GameRoot = args[gameArgument + 1];
-        selfTest = args.Contains("--self-test") || args.Contains("--ui-smoke-test");
         if (args.Contains("--core-only")) { Paths.ModRoot = null; Paths.ExtraMods.Clear(); Paths.LastDocument = null; Paths.AutoLoadActiveMods = false; }
         AssemblyLoadContext.Default.Resolving += (_, name) =>
         {

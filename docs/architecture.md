@@ -35,6 +35,8 @@ Structure-Editor/
 ## 数据和发布兼容
 
 - 编辑和保存使用同一份 `StructureFramework.StructureDef` XML。旧项目 JSON、PrefabDef 和 MechProtocol XML 可导入，保留已有 DefName、休眠状态、旋转和物料。MechProtocol 的普通布局保存在模组的 `1.7/StructureLayouts` 下，由其开发者部署工具直接读取。
+- 新建工程的默认目录保存在本机编辑器偏好中。打开和保存已有工程时沿用其文件路径，除非明确选择新的保存位置。
+- 「对象 → 袭击财富线」按实际门槛查看与编辑 MechProtocol 的机械体。编辑器从所选 RimWorld 配置目录读取数据，首次编辑可读取旧模组设置，保存则写入独立的 `MP_RaidWealthThresholds.xml`。文件按 PawnKindDef 的 DefName 记录整数财富额，当地模组未加载时也能保留其已存门槛。
 - `structures/` 是用户工程库。不得借重构删除、迁移、重命名其中的 JSON/XML，或写入机器专属绝对路径。导出不得覆盖无关 Def，重命名须同步关联文件并保留必要备份。
 - 屋顶与命名锚点作为独立图层保存在工程中，Framework XML 使用 `roofs` 和 `markers`。例如 `Dock` 与 `Dock.Facing` 形成方向箭头，两者都是普通坐标锚点。真空预览依据已绘制的甲板、屋顶和气密建筑，按门关闭估算连通性。
 - `app/` 只发布单文件 `StructureEditor.exe`。该程序依赖 Windows 上安装的 .NET 10 Desktop Runtime；无需散列 DLL、另外的启动器、ZIP 或 dist 包。 `app/` 仅由 CI 生成，代码改动不得直接提交二进制。
