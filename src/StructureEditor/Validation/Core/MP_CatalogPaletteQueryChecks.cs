@@ -49,5 +49,32 @@ internal static class MP_CatalogPaletteQueryChecks
 
         if (MP_CatalogPaletteQuery.Select(source, 0, favorites, recent).Length != 3)
             throw new InvalidOperationException("Unfiltered catalog lost entries.");
+        CheckFuzzySearch();
+    }
+
+    private static void CheckFuzzySearch()
+    {
+        using var catalog = new Catalog();
+        catalog.Items.AddRange([
+            new() { Kind = "Building", DefName = "MP_MechanoidCladdedWall", Label = "机械覆面墙", Pack = "MechProtocol", IsMod = true, Group = "结构" },
+            new() { Kind = "Building", DefName = "Reversed", Label = "墙机械" },
+            new() { Kind = "Building", DefName = "SplitFields", Label = "机械", Group = "墙" },
+            new() { Kind = "Building", DefName = "ShortGap", Label = "机械甲墙" },
+            new() { Kind = "Building", DefName = "Prefix", Label = "机械墙残骸" },
+            new() { Kind = "Building", DefName = "Exact", Label = "机械墙" },
+            new() { Kind = "Building", DefName = "Continuous", Label = "强化机械墙" },
+            new() { Kind = "Building", DefName = "Relay", Label = "轨道中继核心" }
+        ]);
+        var matching = catalog.QueryRanked(null, null, null, "机械墙");
+        var ranked = MP_CatalogPaletteQuery.Select(matching, 0, [], []);
+        if (!ranked.Select(item => item.DefName).SequenceEqual(
+            new[] { "Exact", "Prefix", "Continuous", "ShortGap", "MP_MechanoidCladdedWall" }))
+            throw new InvalidOperationException("Search must rank exact names, continuous hits and ordered fuzzy hits.");
+        if (catalog.Query("Building", "MechProtocol", "结构", "机械 墙").Single().DefName != "MP_MechanoidCladdedWall" ||
+            catalog.Query(null, null, null, "mp_mechwall").Single().DefName != "MP_MechanoidCladdedWall" ||
+            catalog.Query(null, null, null, "轨道核心").Single().DefName != "Relay")
+            throw new InvalidOperationException("Ordered fuzzy search must compose with filters, spaces and case-insensitive DefNames.");
+        if (MP_CatalogPaletteQuery.Select(matching, 5, [], []).Single().DefName != "MP_MechanoidCladdedWall")
+            throw new InvalidOperationException("The collection filter must still apply to fuzzy results.");
     }
 }

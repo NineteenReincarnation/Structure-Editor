@@ -120,14 +120,21 @@ public class Catalog : IDisposable
         return Textures.AppearancePath(item.Texture, appearance);
     }
     public IEnumerable<CatalogItem> Query(string kind, string pack, string group, string text, bool mechCluster = false)
+        => QueryRanked(kind, pack, group, text, mechCluster).Select(hit => hit.Item);
+
+    internal IEnumerable<(CatalogItem Item, int Rank)> QueryRanked(string kind, string pack, string group,
+        string text, bool mechCluster = false)
     {
         EnsureIndexes(); List<CatalogItem> candidates = Items; string query = text?.Trim();
         bool Narrow(Dictionary<string, List<CatalogItem>> groups, string key)
         { if (key == null) return true; if (!groups.TryGetValue(key, out var list)) return false; if (list.Count < candidates.Count) candidates = list; return true; }
-        if (!Narrow(byKind, kind) || !Narrow(byPack, pack) || !Narrow(mechCluster ? byClusterGroup : byGroup, group)) return Enumerable.Empty<CatalogItem>();
-        return candidates.Where(i => (kind == null || i.Kind == kind) && (pack == null || i.Pack == pack)
-            && (!mechCluster || i.ClusterGroup != null) && (group == null || (mechCluster ? i.ClusterGroup : i.Group) == group)
-            && (string.IsNullOrEmpty(query) || searchText[i].Contains(query, StringComparison.OrdinalIgnoreCase)));
+        if (!Narrow(byKind, kind) || !Narrow(byPack, pack) || !Narrow(mechCluster ? byClusterGroup : byGroup, group)) return [];
+        var matchingFilters = candidates.Where(i => (kind == null || i.Kind == kind) && (pack == null || i.Pack == pack)
+            && (!mechCluster || i.ClusterGroup != null) && (group == null || (mechCluster ? i.ClusterGroup : i.Group) == group));
+        if (string.IsNullOrEmpty(query)) return matchingFilters.Select(item => (item, 0));
+        string compact = query.Any(char.IsWhiteSpace) ? new string(query.Where(c => !char.IsWhiteSpace(c)).ToArray()) : query;
+        return matchingFilters.Select(item => (Item: item, Rank: MP_CatalogSearch.Score(item, searchText[item], query, compact)))
+            .Where(hit => hit.Rank >= 0);
     }
     public IEnumerable<MaterialItem> MaterialsFor(CatalogItem item)
     {

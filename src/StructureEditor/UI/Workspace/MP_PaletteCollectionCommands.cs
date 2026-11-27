@@ -73,7 +73,7 @@ public partial class MainForm
         string query = search.Text.Trim(); string pack = packBox.SelectedIndex > 0 ? packBox.SelectedItem?.ToString() : null;
         string group = groupBox.SelectedIndex > 0 ? groupBox.SelectedItem?.ToString() : null;
         var results = MP_CatalogPaletteQuery.Select(
-            catalog.Query(FilterKind, pack, group, query, ClusterScope),
+            catalog.QueryRanked(FilterKind, pack, group, query, ClusterScope),
             scopeBox.SelectedIndex, Program.Paths.Favorites, Program.Paths.RecentAssets);
         // Avoid clearing/repainting the owner-drawn list when the result set is identical.
         // This matters when users cycle layers or repeatedly change selection.
