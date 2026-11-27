@@ -256,7 +256,7 @@ public partial class StructureCanvas : Control
     private void PaintAt(Point cell)
     {
         if (!visited.Add(cell)) return;
-        if (erasing || Tool == CanvasTool.Erase) { var hit = At(cell, respectLayer: !erasing || EditLayer is "Roof" or "Marker"); if (hit != null) RemoveItem(hit); return; }
+        if (erasing || Tool == CanvasTool.Erase) { EraseAt(cell); return; }
         if (HasStamp) { PlaceStamp(cell); return; }
         if (Brush == null || !VisibleLayers.Contains(Brush.Kind)) return;
         if (StructureDocument.IsSurface(Brush.Kind))
@@ -270,15 +270,18 @@ public partial class StructureCanvas : Control
             return;
         }
         var item = CreateBrushPlacement(cell);
-        if (!CanPlace(item)) { Hint?.Invoke(item.Kind == "Marker" ? "此锚点名称已存在。" : "占地重叠，未放置。"); return; }
-        var replaced = index.ReplacedBuildings(new[] { item });
-        if (replaced.Count == 1)
+        var next = MirrorPlacements([item]);
+        if (!index.CanPlace(next, replaceSameBuildings: true))
         {
-            var existing = replaced.Single();
-            if (SamePlacement(existing, item)) return;
+            Hint?.Invoke(MirrorMode != SurfaceMirrorMode.Off ? "镜像位置冲突，整组未放置。"
+                : item.Kind == "Marker" ? "此锚点名称已存在。" : "占地重叠，未放置。");
+            return;
         }
+        var replaced = index.ReplacedBuildings(next);
+        if (replaced.Count == next.Count && next.All(placement => replaced.Any(existing =>
+            existing.DefName == placement.DefName && SamePlacement(existing, placement)))) return;
         foreach (var oldBuilding in replaced) RemoveItem(oldBuilding);
-        AddItem(item);
+        foreach (var placement in next) AddItem(placement);
     }
     private PlacedItem CreateBrushPlacement(Point cell) => new()
     {
@@ -485,7 +488,8 @@ public partial class StructureCanvas : Control
     }
     public void DeleteSelected()
     {
-        foreach (var item in selection.ToList()) RemoveItem(item);
+        var targets = selection.SelectMany(MirrorDeletionTargets).Distinct().ToArray();
+        foreach (var item in targets) RemoveItem(item);
         Selected = null; EndGesture(); SelectionChanged?.Invoke();
     }
     public void MoveSelected(int dx, int dz)
@@ -532,7 +536,12 @@ public partial class StructureCanvas : Control
     {
         var copies = items.Select(i => i.Copy()).ToList(); Tool = CanvasTool.Place; stamp = copies; ClearSelection(); ToolChanged?.Invoke(); Invalidate();
     }
-    private List<PlacedItem> StampAt(Point cell) => stamp.Select(i => { var n = i.Copy(); n.X += cell.X; n.Z += cell.Y; return n; }).ToList();
+    private List<PlacedItem> StampAt(Point cell) => MirrorPlacements(stamp.Select(i =>
+    {
+        var copy = i.Copy();
+        copy.X += cell.X; copy.Z += cell.Y;
+        return copy;
+    }).ToList());
     public bool PlaceStamp(Point cell)
     {
         if (!HasStamp) return false;

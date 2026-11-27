@@ -88,8 +88,7 @@ public partial class StructureCanvas
             axis = MirrorAxisAt(lastMouse);
             if (mode == SurfaceMirrorMode.Off) mode = SurfaceMirrorMode.FourWay;
         }
-        else if (mode == SurfaceMirrorMode.Off || !CanUseGridBrush ||
-            (Tool is not (CanvasTool.Place or CanvasTool.Fill) && !SurfaceStroke.IsDragTool(Tool))) return;
+        else if (mode == SurfaceMirrorMode.Off) return;
 
         PointF cross = Screen(axis.X * .5f, axis.Y * .5f);
         using var guide = new Pen(Color.FromArgb(pickingMirrorAxis ? 225 : 156, 99, 199, 241))

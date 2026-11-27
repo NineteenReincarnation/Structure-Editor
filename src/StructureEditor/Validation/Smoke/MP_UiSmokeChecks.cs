@@ -11,6 +11,7 @@ internal static class MP_UiSmokeChecks
                 // serialization independently of the external game catalog.
                 MP_EditorRegressionChecks.Run();
                 StudioOrbitalLayerChecks.Run();
+                StudioItemMirrorChecks.Run();
                 TurretFiringChecks.Run();
                 if (Math.Abs(MP_Motion.EaseOut(0f)) > 0.00001f ||
                     Math.Abs(MP_Motion.EaseOut(1f) - 1f) > 0.00001f ||

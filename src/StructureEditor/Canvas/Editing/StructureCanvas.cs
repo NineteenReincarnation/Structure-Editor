@@ -114,18 +114,30 @@ public partial class StructureCanvas
             g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height);
             TextRenderer.DrawText(g, $"{cells.Width} × {cells.Height} 框选", Font, Point.Round(new(box.X + 5, box.Y + 5)), Color.White, Color.FromArgb(37, 53, 60));
         }
-        else if (!panning && (Tool is CanvasTool.Place or CanvasTool.Fill or CanvasTool.Erase || SurfaceStroke.IsDragTool(Tool)) && ClientRectangle.Contains(lastMouse))
+        else if (!panning && (erasing || Tool is CanvasTool.Place or CanvasTool.Fill or CanvasTool.Erase || SurfaceStroke.IsDragTool(Tool)) && ClientRectangle.Contains(lastMouse))
         {
             Point p = Grid(lastMouse);
-            if (Tool == CanvasTool.Erase)
+            if (erasing || Tool == CanvasTool.Erase)
             {
-                var hit = At(p); var r = ScreenRect(hit == null ? new(p.X, p.Y, 1, 1) : StructureDocument.Footprint(hit, Catalog));
-                using SolidBrush tint = new(Color.FromArgb(100, Color.IndianRed)); g.FillRectangle(tint, r);
+                var hit = EraseSource(p);
+                using SolidBrush tint = new(Color.FromArgb(100, Color.IndianRed));
+                if (hit == null) g.FillRectangle(tint, ScreenRect(new(p.X, p.Y, 1, 1)));
+                else
+                    foreach (var target in MirrorDeletionTargets(hit).Distinct())
+                        g.FillRectangle(tint, ScreenRect(StructureDocument.Footprint(target, Catalog)));
             }
             else if (HasStamp)
             {
                 var items = StampAt(p); bool valid = index.CanPlace(items, replaceTerrain: true, replaceSameBuildings: true);
-                DrawPasteContents(g, p, e.ClipRectangle);
+                if (MirrorMode == SurfaceMirrorMode.Off) DrawPasteContents(g, p, e.ClipRectangle);
+                else
+                {
+                    var previewIndex = new StructureIndex(Catalog);
+                    foreach (var item in items) previewIndex.Add(item);
+                    foreach (var item in items.OrderBy(StructureDocument.DrawOrder).ThenByDescending(item => item.Z))
+                        if (VisibleLayers.Contains(item.Kind) && VisualScreenBounds(item).IntersectsWith(e.ClipRectangle))
+                            DrawItem(g, item, .85f, previewIndex);
+                }
                 if (ShowTurretExplosionRanges && VisibleLayers.Contains("Building"))
                     foreach (var item in items) DrawTurretExplosionRange(g, item, e.ClipRectangle, preview: true);
                 if (VisibleLayers.Contains("Building"))
@@ -163,14 +175,19 @@ public partial class StructureCanvas
             }
             else if (Tool == CanvasTool.Place && Brush != null && VisibleLayers.Contains(Brush.Kind))
             {
-                var ghost = new PlacedItem { Kind = Brush.Kind, DefName = Brush.DefName, Stuff = BrushStuff, X = p.X, Z = p.Y, Rotation = BrushRotation };
-                var r = ScreenRect(StructureDocument.Footprint(ghost, Catalog));
-                using SolidBrush tint = new(Color.FromArgb(55, CanPlace(ghost) ? Color.LightGreen : Color.IndianRed));
-                g.FillRectangle(tint, r); DrawItem(g, ghost, .45f);
-                if (ShowTurretExplosionRanges) DrawTurretExplosionRange(g, ghost, e.ClipRectangle, preview: true);
-                if (ShowTurretFiringRanges) DrawTurretFiringRange(g, ghost, e.ClipRectangle, preview: true);
-                if (ShowProximityRanges) DrawProximityRange(g, ghost, e.ClipRectangle, preview: true);
-                if (ShowShieldRanges) DrawShieldRange(g, ghost, e.ClipRectangle, preview: true);
+                var placements = MirrorPlacements([CreateBrushPlacement(p)]);
+                bool valid = index.CanPlace(placements, replaceSameBuildings: true);
+                using SolidBrush tint = new(Color.FromArgb(55, valid ? Color.LightGreen : Color.IndianRed));
+                foreach (var ghost in placements)
+                {
+                    var r = ScreenRect(StructureDocument.Footprint(ghost, Catalog));
+                    if (r.IntersectsWith(e.ClipRectangle)) g.FillRectangle(tint, r);
+                    if (VisualScreenBounds(ghost).IntersectsWith(e.ClipRectangle)) DrawItem(g, ghost, .45f);
+                    if (ShowTurretExplosionRanges) DrawTurretExplosionRange(g, ghost, e.ClipRectangle, preview: true);
+                    if (ShowTurretFiringRanges) DrawTurretFiringRange(g, ghost, e.ClipRectangle, preview: true);
+                    if (ShowProximityRanges) DrawProximityRange(g, ghost, e.ClipRectangle, preview: true);
+                    if (ShowShieldRanges) DrawShieldRange(g, ghost, e.ClipRectangle, preview: true);
+                }
             }
         }
     }

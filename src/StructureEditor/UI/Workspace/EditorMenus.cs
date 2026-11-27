@@ -41,7 +41,7 @@ public partial class MainForm
         prefs.DropDownItems.Add(soundToggle);
         AddMenuAction(edit,"重新读取素材",LoadCatalog,Keys.F5);
         AddMenuAction(objects, "顺时针旋转 90°", canvas.Rotate, Keys.R); AddMenuAction(objects, "吸取为放置笔刷", canvas.Eyedropper, Keys.I); AddMenuAction(objects, "加入 / 取消收藏", ToggleFavorite); AddMenuAction(objects, "居中显示所选", canvas.CenterSelection, Keys.Control | Keys.Home);
-        var brushMenu = new ToolStripMenuItem("地板、屋顶与墙笔刷");
+        var brushMenu = new ToolStripMenuItem("笔刷与镜像");
         PopulateSurfaceBrushes(brushMenu);
         objects.DropDownItems.Add(brushMenu);
         var addMarker = AddMenuAction(objects, "放置命名锚点…", () => EditMarkerName(false));
