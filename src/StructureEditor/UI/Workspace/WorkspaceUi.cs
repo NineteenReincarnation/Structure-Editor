@@ -73,6 +73,8 @@ public partial class MainForm
             button.CheckedChanged += (_, _) =>
             {
                 onChange(button.Checked);
+                if (MainMenuStrip?.Items.Find(name, true).FirstOrDefault() is ToolStripMenuItem menuItem)
+                    menuItem.Checked = button.Checked;
                 if (IsHandleCreated)
                     MP_UiSound.Play(MP_UiSound.Cue.Toggle);
             };
@@ -80,7 +82,8 @@ public partial class MainForm
             MP_rangeButtons[name] = button;
             return button;
         }
-        MP_rangeToggle("殉爆范围", "TurretExplosionRanges", false, SetTurretExplosionRanges);
+        MP_rangeToggle("射击范围", "TurretFiringRanges", false, enabled => canvas.ShowTurretFiringRanges = enabled);
+        MP_rangeToggle("殉爆范围", "TurretExplosionRanges", false, enabled => canvas.ShowTurretExplosionRanges = enabled);
         MP_rangeToggle("探测范围", "ProximityRanges", true, enabled => canvas.ShowProximityRanges = enabled);
         MP_rangeToggle("护盾范围", "ShieldRanges", false, enabled => canvas.ShowShieldRanges = enabled);
         canvas.ShowProximityRanges = true;

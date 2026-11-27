@@ -39,6 +39,8 @@ public class CatalogItem
     internal bool SupportsGridBrush => StructureDocument.IsSurface(Kind)
         || Kind == "Building" && IsWall && Width == 1 && Height == 1;
     public float? TurretExplosionRadius { get; set; }
+    public float? TurretFiringRange { get; set; }
+    public float? TurretMinimumRange { get; set; }
     public float? ProximityTriggerRadius { get; set; }
     public float? DormantWakeRadius { get; set; }
     public List<float> ShieldRadii { get; set; } = new();
@@ -370,11 +372,25 @@ public class Catalog : IDisposable
         MechClusterCatalog.Assign(item, def);
         if (gun != null && raw.TryGetValue("ThingDef:" + gun, out XElement gunNode))
         {
-            XElement gd = Resolve(gunNode, new HashSet<XElement>()).Element("graphicData");
-            item.TopTexture = (string)gd?.Element("texPath");
+            XElement weapon = Resolve(gunNode, new HashSet<XElement>());
+            item.TopTexture = (string)weapon.Element("graphicData")?.Element("texPath");
             item.TopSize = (float?)def.Element("building")?.Element("turretTopDrawSize") ?? 1;
+            (item.TurretFiringRange, item.TurretMinimumRange) = ReadTurretFiringRanges(weapon);
         }
         Items.Add(item);
+    }
+    internal static (float? Max, float? Min) ReadTurretFiringRanges(XElement weapon)
+    {
+        XElement primary = weapon.Element("verbs")?.Elements("li").FirstOrDefault(verb =>
+        {
+            string flag = ((string)verb.Element("isPrimary"))?.Trim();
+            return flag != "0" && !string.Equals(flag, "false", StringComparison.OrdinalIgnoreCase);
+        });
+        if (primary == null || !float.TryParse((string)primary.Element("range"), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out float max) || !float.IsFinite(max) || max <= 0) return default;
+        bool hasMinimum = float.TryParse((string)primary.Element("minRange"), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out float min) && float.IsFinite(min) && min > 0 && min < max;
+        return (max, hasMinimum ? min : 0);
     }
     private static float? ReadCompRadius(XElement def, string compClass, string radiusField, string enabledField = null)
     {

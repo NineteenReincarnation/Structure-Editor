@@ -56,6 +56,11 @@ internal static class RuntimeCatalog
                 item.LinkType ??= previous?.LinkType;
                 item.ClusterCombatPower ??= previous?.ClusterCombatPower;
                 item.TurretExplosionRadius ??= previous?.TurretExplosionRadius;
+                if (item.TurretFiringRange == null)
+                {
+                    item.TurretFiringRange = previous?.TurretFiringRange;
+                    item.TurretMinimumRange ??= previous?.TurretMinimumRange;
+                }
                 item.ProximityTriggerRadius ??= previous?.ProximityTriggerRadius;
                 item.DormantWakeRadius ??= previous?.DormantWakeRadius;
                 item.IsAirtight |= previous?.IsAirtight == true;

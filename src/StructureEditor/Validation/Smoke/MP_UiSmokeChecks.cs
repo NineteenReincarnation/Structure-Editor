@@ -11,6 +11,7 @@ internal static class MP_UiSmokeChecks
                 // serialization independently of the external game catalog.
                 MP_EditorRegressionChecks.Run();
                 StudioOrbitalLayerChecks.Run();
+                TurretFiringChecks.Run();
                 if (Math.Abs(MP_Motion.EaseOut(0f)) > 0.00001f ||
                     Math.Abs(MP_Motion.EaseOut(1f) - 1f) > 0.00001f ||
                     Math.Abs(MP_Motion.EaseOut(.5f) - .875f) > 0.00001f ||
@@ -94,6 +95,7 @@ internal static class MP_UiSmokeChecks
                     throw new InvalidOperationException("Unified editor theme contract failed.");
                 using var form = new MainForm();
                 form.CreateControl();
+                TurretFiringChecks.CheckSwitch(form);
                 if (!form.MP_WorkspaceHeadersFit)
                     throw new InvalidOperationException(
                         "Document or canvas toolbar row clips high-DPI controls.");

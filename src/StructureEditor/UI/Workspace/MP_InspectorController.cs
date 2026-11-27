@@ -32,6 +32,9 @@ public partial class MainForm
             string name = item.Label + "\n" + (placed?.DefName ?? item.DefName);
             if (selectedName.Text != name) selectedName.Text = name;
             string info = $"来源：{item.Pack}\n占地 {item.Width} × {item.Height}  ·  {(placed == null ? "当前笔刷" : $"已选 {canvas.Selection.Count} 个对象")}";
+            if (item.TurretFiringRange is float range && float.IsFinite(range) && range > 0)
+                info += item.TurretMinimumRange is float min && min > 0 && min < range
+                    ? $"\n射程 {min:0.##}–{range:0.##} 格" : $"\n射程 {range:0.##} 格";
             if (selectedInfo.Text != info) selectedInfo.Text = info;
             if (shownItem != item)
             {

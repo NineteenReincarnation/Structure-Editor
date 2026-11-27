@@ -53,6 +53,9 @@ public partial class MainForm
         };
         AddMenuAction(view, "适合窗口", canvas.CenterView, Keys.Control | Keys.D0); AddMenuAction(view, "实际大小（100%）", () => canvas.ZoomAtCenter(1, true), Keys.Control | Keys.D1); AddMenuAction(view, "放大", () => canvas.ZoomAtCenter(1.2f), Keys.Control | Keys.Oemplus); AddMenuAction(view, "缩小", () => canvas.ZoomAtCenter(1 / 1.2f), Keys.Control | Keys.OemMinus); AddMenuAction(view, "显示 / 隐藏网格", () => { canvas.ShowGrid = !canvas.ShowGrid; canvas.Invalidate(); }, Keys.G);
         AddMenuAction(window, "素材库", () => librarySplit.Panel1Collapsed = !librarySplit.Panel1Collapsed); AddMenuAction(window, "属性面板", ToggleInspector); AddMenuAction(window, "重置工作区", () => { librarySplit.Panel1Collapsed = false; inspectorSplit.Panel2Collapsed = false; canvas.CenterView(); });
+        var firingRanges = AddMenuAction(view, "射击范围", () => MP_ToggleRange("TurretFiringRanges"));
+        firingRanges.Name = "TurretFiringRanges";
+        firingRanges.ShortcutKeyDisplayString = "Ctrl+K";
         var explosionRanges = AddMenuAction(view, "殉爆范围", () => MP_ToggleRange("TurretExplosionRanges"));
         explosionRanges.Name = "TurretExplosionRanges";
         explosionRanges.ShortcutKeyDisplayString = "Ctrl+G";
@@ -66,6 +69,7 @@ public partial class MainForm
         vacuum.ToolTipText = "标出暴露于真空的结构格；气密门按关闭估算。";
         view.DropDownOpening += (_, _) =>
         {
+            firingRanges.Checked = canvas.ShowTurretFiringRanges;
             explosionRanges.Checked = canvas.ShowTurretExplosionRanges;
             detectorRanges.Checked = canvas.ShowProximityRanges;
             shieldRanges.Checked = canvas.ShowShieldRanges;
@@ -80,25 +84,6 @@ public partial class MainForm
         menu.Items.AddRange(headings); return menu;
     }
     private void OpenDocumentPath(string path) => OpenWorkspaceFile(path);
-    private void SetTurretExplosionRanges(bool visible)
-    {
-        canvas.ShowTurretExplosionRanges = visible;
-        void Sync(ToolStripItem item)
-        {
-            if (item.Name == "TurretExplosionRanges")
-            {
-                if (item is ToolStripButton button) button.Checked = visible;
-                if (item is ToolStripMenuItem menu) menu.Checked = visible;
-            }
-            if (item is ToolStripDropDownItem dropdown) foreach (ToolStripItem child in dropdown.DropDownItems) Sync(child);
-        }
-        void Visit(Control control)
-        {
-            if (control is ToolStrip strip) foreach (ToolStripItem item in strip.Items) Sync(item);
-            foreach (Control child in control.Controls) Visit(child);
-        }
-        Visit(this);
-    }
     private sealed class EditorMenuColors : ProfessionalColorTable
     {
         private static Color Surface => Color.FromArgb(39, 52, 62);

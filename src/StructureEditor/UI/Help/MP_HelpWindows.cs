@@ -147,7 +147,7 @@ internal static class MP_HelpWindows
             "H" => "H · 平移工具", "Z" => "Z · 缩放工具",
             "I" => "I · 吸取已有对象", "Q" => "Q · 粘贴时逆时针旋转",
             "G" => "G · 网格开关；Ctrl+G · 殉爆范围",
-            "J" => "Ctrl+J · 护盾范围", "N" => "Ctrl+N · 新建工程",
+            "J" => "Ctrl+J · 护盾范围", "K" => "Ctrl+K · 射击范围", "N" => "Ctrl+N · 新建工程",
             "O" => "Ctrl+O · 打开工程", "S" => "Ctrl+S · 保存",
             "A" => "Ctrl+A · 全选", "C" => "Ctrl+C · 复制",
             "X" => "Ctrl+X · 剪切；X · 删除对象",
@@ -172,7 +172,7 @@ internal static class MP_HelpWindows
             };
             foreach (string label in labels)
                 row.Controls.Add(Keycap(label,
-                    new[] { "V", "B", "M", "E", "R", "H", "Z", "I", "G", "J", "Tab" }.Contains(label),
+                    new[] { "V", "B", "M", "E", "R", "H", "Z", "I", "G", "J", "K", "Tab" }.Contains(label),
                     () => current.Text = Description(label)));
             content.Controls.Add(row);
         }
@@ -210,6 +210,7 @@ internal static class MP_HelpWindows
         Binding("殉爆范围", "Ctrl", "G");
         Binding("探测范围", "Ctrl", "H");
         Binding("护盾范围", "Ctrl", "J");
+        Binding("射击范围", "Ctrl", "K");
         content.Controls.Add(Text("鼠标：双击吸取 · Shift 拖动框选 · Ctrl 单击增减选择 · 滚轮缩放 · 中键平移",
             9, false, Secondary));
         // Recalculate widths on DPI changes and window resizing without

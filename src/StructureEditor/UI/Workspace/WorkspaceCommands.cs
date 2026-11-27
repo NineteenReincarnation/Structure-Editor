@@ -117,6 +117,7 @@ public partial class MainForm
         if (keyData == (Keys.Control | Keys.G)) { MP_ToggleRange("TurretExplosionRanges"); return true; }
         if (keyData == (Keys.Control | Keys.H)) { MP_ToggleRange("ProximityRanges"); return true; }
         if (keyData == (Keys.Control | Keys.J)) { MP_ToggleRange("ShieldRanges"); return true; }
+        if (keyData == (Keys.Control | Keys.K)) { MP_ToggleRange("TurretFiringRanges"); return true; }
         if (HandleModeShortcut(keyData)) return true;
         if (keyData == (Keys.Control | Keys.N)) { Safe(NewDocument); return true; }
         if (keyData == (Keys.Control | Keys.O)) { Safe(OpenDocument); return true; }

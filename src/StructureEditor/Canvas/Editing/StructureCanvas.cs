@@ -82,6 +82,9 @@ public partial class StructureCanvas
                 if (!removals.Contains(item)) DrawTurretExplosionRange(g, item, e.ClipRectangle);
         if (VisibleLayers.Contains("Building"))
         {
+            if (ShowTurretFiringRanges)
+                foreach (var item in solids)
+                    if (!removals.Contains(item)) DrawTurretFiringRange(g, item, e.ClipRectangle);
             if (ShowProximityRanges)
                 foreach (var item in solids)
                     if (!removals.Contains(item)) DrawProximityRange(g, item, e.ClipRectangle);
@@ -127,6 +130,8 @@ public partial class StructureCanvas
                     foreach (var item in items) DrawTurretExplosionRange(g, item, e.ClipRectangle, preview: true);
                 if (VisibleLayers.Contains("Building"))
                 {
+                    if (ShowTurretFiringRanges)
+                        foreach (var item in items) DrawTurretFiringRange(g, item, e.ClipRectangle, preview: true);
                     if (ShowProximityRanges)
                         foreach (var item in items) DrawProximityRange(g, item, e.ClipRectangle, preview: true);
                     if (ShowShieldRanges)
@@ -163,6 +168,7 @@ public partial class StructureCanvas
                 using SolidBrush tint = new(Color.FromArgb(55, CanPlace(ghost) ? Color.LightGreen : Color.IndianRed));
                 g.FillRectangle(tint, r); DrawItem(g, ghost, .45f);
                 if (ShowTurretExplosionRanges) DrawTurretExplosionRange(g, ghost, e.ClipRectangle, preview: true);
+                if (ShowTurretFiringRanges) DrawTurretFiringRange(g, ghost, e.ClipRectangle, preview: true);
                 if (ShowProximityRanges) DrawProximityRange(g, ghost, e.ClipRectangle, preview: true);
                 if (ShowShieldRanges) DrawShieldRange(g, ghost, e.ClipRectangle, preview: true);
             }
