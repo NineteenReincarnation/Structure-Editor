@@ -1,4 +1,4 @@
-﻿namespace StructureEditor;
+namespace StructureEditor;
 
 public partial class MainForm
 {
@@ -232,12 +232,19 @@ public partial class MainForm
         MP_layerVisibilityBar.Items.Add(MP_visibleLayers);
         layerBar.Controls.Add(MP_editLayerSelector, 2, 0);
         layerBar.Controls.Add(MP_layerVisibilityBar, 3, 0);
+        var brushBar = new ToolStrip { Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden,
+            BackColor = layerBar.BackColor, Margin = Padding.Empty, Padding = new(0, 3, 0, 3) };
+        var brushes = new ToolStripDropDownButton("笔刷") { ForeColor = text };
+        PopulateSurfaceBrushes(brushes);
+        brushBar.Items.Add(brushes);
+        layerBar.Controls.Add(brushBar, 4, 0);
         // Three layouts instead of a row of fixed-width controls. At the
         // minimum viewport width (280px), every active command still fits.
         void MP_LayoutViewportTools()
         {
             int width = layerBar.ClientSize.Width;
             if (width <= 0) return;
+            brushBar.Visible = width >= 510;
             // Group related controls from left to right. Never let a
             // fixed-width group overflow onto the canvas or hide Open.
             bool tiny = width < 315;
@@ -272,8 +279,6 @@ public partial class MainForm
             => MP_InspectorLayout.CreatePage(tabs, title, surface, text);
         void Row(TableLayoutPanel panel, Control control, int height = 0)
             => MP_InspectorLayout.AddRow(panel, control, height);
-        void Field(TableLayoutPanel panel, string title, Control control)
-            => MP_InspectorLayout.AddField(panel, title, control, muted);
         TableLayoutPanel objects = Page("对象"), metadata = Page("工程");
         TableLayoutPanel exports = metadata;
         // "OBJECT / 对象属性" repeated the tab title and pushed the actual
@@ -318,11 +323,10 @@ public partial class MainForm
         Row(metadata, idBox, 29);
         dormant.Text = "默认休眠"; dormant.AutoSize = true;
         Row(metadata, dormant);
-        Row(metadata, new Label { Text = "XML 导出", Font = new(Font, FontStyle.Bold),
+        Row(metadata, new Label { Text = "结构文件", Font = new(Font, FontStyle.Bold),
             ForeColor = Color.FromArgb(200, 220, 230), AutoSize = true });
         Row(metadata,new Label { Text="Structure Framework · 统一结构标准",
             AutoSize=true,ForeColor=text });
-        Row(metadata, autoExport);
         Panel reviewRow = new()
         {
             Height = 27, BackColor = surface, Margin = Padding.Empty
@@ -340,8 +344,8 @@ public partial class MainForm
         Row(metadata, MP_exportReviewDetails, 72);
         MP_exportReviewDetails.Visible = false;
 
-        MP_exportPrimary = MakeButton("立即导出 XML", 0, 0, 230);
-        MP_exportPrimary.Click += (_, _) => Safe(ExportToConfiguredLocation);
+        MP_exportPrimary = MakeButton("保存结构", 0, 0, 230);
+        MP_exportPrimary.Click += (_, _) => Safe(() => SaveDocument(false));
         Row(metadata, MP_exportPrimary, 36);
         exportResult.ForeColor = muted;
         Row(metadata, exportResult, 34);
@@ -362,17 +366,13 @@ public partial class MainForm
             advanced.Visible = !advanced.Visible;
             advancedToggle.Text = advanced.Visible ? "高级设置  ▾" : "高级设置  ▸";
         };
-        Row(advanced, new Label { Text = "XML 输出位置", ForeColor = muted, AutoSize = true });
+        Row(advanced, new Label { Text = "结构 XML 路径", ForeColor = muted, AutoSize = true });
         xmlPathBox.Multiline = false;
         xmlPathBox.ScrollBars = ScrollBars.None;
         xmlPathBox.BorderStyle = BorderStyle.None;
         xmlPathBox.BackColor = MP_StudioTheme.Input;
         xmlPathBox.ForeColor = text;
         Row(advanced, xmlPathBox, 28);
-        Button exportFolder = MakeButton("更改 XML 目录…", 0, 0, 230);
-        exportFolder.Click += (_, _) => Safe(SetXmlDirectory);
-        Row(advanced, exportFolder, 31);
-
         Row(advanced, new Label { Text = "工程目录", ForeColor = muted, AutoSize = true });
         saveFolderBox.Multiline = false;
         saveFolderBox.ScrollBars = ScrollBars.None;
@@ -395,7 +395,7 @@ public partial class MainForm
             item.Click += (_, _) => Safe(action);
             moreMenu.Items.Add(item);
         }
-        More("另存为 XML…", ExportLayout);
+        More("另存为…", () => SaveDocument(true));
         More("导出完整 Mod 内容包…", ExportBundle);
         More("导出 PNG 预览…", ExportPreview);
         moreExport.Click += (_, _) => moreMenu.Show(moreExport, new Point(0, moreExport.Height));
@@ -503,7 +503,6 @@ public partial class MainForm
             canvas.SetSelectionDormancy(canvas.BrushDormant);
         };
         foreach (Control c in new Control[] { idBox, labelBox, dormant }) c.Leave += (_, _) => CommitMetadata();
-        autoExport.CheckedChanged+=(_,_)=>{if(!updating)CommitMetadata();};
         canvas.ToolChanged += RefreshToolDisplay;
         StatusStrip strip = new() { BackColor = MP_StudioTheme.Toolbar, ForeColor = text,
             SizingGrip = false, Font = Font };
@@ -596,7 +595,7 @@ public partial class MainForm
     private void RefreshToolDisplay()
     {
         if (selectionStatus != null) selectionStatus.Text = canvas.HasStamp ? "整组粘贴 · Q/E 旋转 · 左键放置 / Esc 取消" : canvas.Tool switch
-        { CanvasTool.Select => "选择 · Shift 框选", CanvasTool.Rectangle => "矩形铺地 · 左键拖动", CanvasTool.Erase => "擦除 · 左键拖动", CanvasTool.Hand => "平移 · 拖动视图", CanvasTool.Zoom => "缩放 · Alt 缩小", _ => "放置" };
+        { CanvasTool.Select => "选择 · Shift 框选", CanvasTool.Rectangle => "实心矩形 · 左键拖动", CanvasTool.RectangleOutline => "空心矩形 · 左键拖动", CanvasTool.Line => "直线 · 左键拖动", CanvasTool.Fill => "区域填充 · 点击地板或封闭区", CanvasTool.Erase => "擦除 · 左键拖动", CanvasTool.Hand => "平移 · 拖动视图", CanvasTool.Zoom => "缩放 · Alt 缩小", _ => "放置" };
     }
     private void ToggleInspector() => inspectorSplit.Panel2Collapsed = !inspectorSplit.Panel2Collapsed;
 }

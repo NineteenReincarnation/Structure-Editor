@@ -15,7 +15,6 @@ public partial class MainForm
     {
         updating = true; idBox.Text = document.DefName; labelBox.Text = document.Label; dormant.Checked = document.StartDormant;
         document.ExportProfile = "Framework";
-        autoExport.Checked = document.AutoExportOnSave;
         exportResult.Text = "";
         exportResult.Visible = false;
         dormant.Enabled = true; dormant.Visible = true;
@@ -28,13 +27,11 @@ public partial class MainForm
         if (updating) return;
         // XML output is fixed to Structure Framework.
         if (document.DefName == idBox.Text && document.Label == labelBox.Text
-            && document.StartDormant == dormant.Checked && document.ExportProfile == "Framework"
-            && document.AutoExportOnSave == autoExport.Checked) return;
+            && document.StartDormant == dormant.Checked && document.ExportProfile == "Framework") return;
         Snapshot();
         document.DefName = idBox.Text.Trim(); document.Label = labelBox.Text.Trim();
         document.StartDormant = dormant.Checked;
         document.ExportProfile = "Framework";
-        document.AutoExportOnSave = autoExport.Checked;
         dirty = true; UpdateTitle(); canvas.Invalidate(); RefreshMetadata(); ShowSelection();
         MP_ScheduleExportReview();
     }

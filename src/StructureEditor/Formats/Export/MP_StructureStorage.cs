@@ -6,13 +6,10 @@ namespace StructureEditor;
 // No WinForms, WPF, workspace controls or global Program state.
 internal static class StructureStorage
 {
-    internal sealed record SaveResult(string XmlPath, string ExportError);
-    internal static string XmlTarget(StructureDocument document, string projectFile, string fallbackFolder) => Path.Combine(
-        !string.IsNullOrWhiteSpace(document.XmlExportDirectory) ? document.XmlExportDirectory
-        : projectFile?.EndsWith(".json", StringComparison.OrdinalIgnoreCase) == true ? Path.GetDirectoryName(Path.GetFullPath(projectFile))! : fallbackFolder,
-        document.DefName + ".xml");
     internal static void ExportXml(StructureDocument document, Catalog catalog, string path, string profile)
     {
+        if (!path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("请使用 .xml 后缀保存结构。");
         if (catalog == null) throw new InvalidOperationException("素材仍在加载，请稍后导出。");
         MP_ExportReview.Result review = MP_ExportReview.Inspect(document, catalog, "Framework");
         if (!review.CanExport)
@@ -23,7 +20,14 @@ internal static class StructureStorage
             XDocument existing = XDocument.Load(path);
             XElement root = existing.Root ?? throw new InvalidOperationException("输出 XML 没有根节点。");
             if (root.Name.LocalName != "Defs")
-                throw new InvalidOperationException("目标文件并非 RimWorld Defs XML，不会覆盖。");
+            {
+                if (root.Name.LocalName is not ("StructureFramework.StructureDef" or "PrefabDef"
+                    or "StructureEditor.StructureDef" or "MechProtocol.MP_StructureDef")
+                    || (string)root.Element("defName") != document.DefName)
+                    throw new InvalidOperationException("目标文件并非同名结构 XML，不会覆盖。");
+                existing = new XDocument(existing.Declaration, new XElement("Defs", new XElement(root)));
+                root = existing.Root!;
+            }
             var current = root.Elements().ToList();
             string extensionId = ExportDependencies.MP_EnhancedName(document.DefName);
             // A single unrelated definition must never be replaced by export.
@@ -57,14 +61,6 @@ internal static class StructureStorage
         string temp = path + ".writing";
         xml.Save(temp); File.Move(temp, path, true);
     }
-    internal static SaveResult SaveProject(StructureDocument document, Catalog catalog, string path)
-    {
-        document.Save(path);
-        if (!document.AutoExportOnSave) return new(null, null);
-        string xmlPath = XmlTarget(document, path, Path.GetDirectoryName(Path.GetFullPath(path))!);
-        try { ExportXml(document, catalog, xmlPath, "Framework"); return new(xmlPath, null); }
-        catch (Exception ex) { return new(xmlPath, ex.Message); }
-    }
     internal static void BackupExisting(string path)
     {
         if (!File.Exists(path)) return;
@@ -73,17 +69,9 @@ internal static class StructureStorage
     }
     public static string ResolveTarget(string currentFile, string previousId, string id, string folder, bool relocate)
     {
-        if (relocate || string.IsNullOrWhiteSpace(currentFile) || !currentFile.EndsWith(".json",StringComparison.OrdinalIgnoreCase)) return Path.Combine(folder,id+".structure.json");
-        return previousId != null && previousId != id ? Path.Combine(Path.GetDirectoryName(currentFile)!,id+".structure.json") : currentFile;
-    }
-    public static void CheckDuplicate(string target,string id,string library,bool recursive=false)
-    {
-        if(!Directory.Exists(library))return;
-        foreach(string file in Directory.EnumerateFiles(library,"*.structure.json",recursive?SearchOption.AllDirectories:SearchOption.TopDirectoryOnly))
-        {
-            if(Path.GetFullPath(file).Equals(Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))continue;
-            try { if(StructureDocument.Load(file).DefName==id)throw new InvalidOperationException("该目录已存在相同结构标识："+Path.GetFileName(file)); }
-            catch(System.Text.Json.JsonException) { }
-        }
+        if (relocate || string.IsNullOrWhiteSpace(currentFile)) return Path.Combine(folder, id + ".xml");
+        if (currentFile.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) && (previousId == null || previousId == id))
+            return currentFile;
+        return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(currentFile))!, id + ".xml");
     }
 }

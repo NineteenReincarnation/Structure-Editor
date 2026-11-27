@@ -51,35 +51,23 @@ internal static class StudioExportChecks
                 "Project panel exposes one standard and no format switcher");
             need(!Children(projectPage).OfType<Label>().Any(l=>l.Text=="类别"),
                 "Document category selector is gone");
-            var auto=(CheckBox)Field("autoExport");
-            need(auto.Checked&&Save()&&File.Exists(xmlFile),
-                "New projects save JSON and canonical XML together");
+            string legacyContents=File.ReadAllText(project);
+            need(Save()&&File.Exists(xmlFile),
+                "Saving a legacy project writes canonical XML");
             var written=XDocument.Load(xmlFile);
             need(written.Root!.Elements().Count()==2
                 && written.Root.Element("StructureFramework.StructureDef")!=null
                 && written.Root.Element("PrefabDef")==null
                 && written.Root.Elements().Any(e=>(string)e.Element("defName")=="MP_KeepOther"),
                 "Legacy XML is replaced in-place without touching unrelated definitions");
-            need(StructureDocument.Load(project).ExportProfile=="Framework"
+            need(File.ReadAllText(project)==legacyContents
                 && written.Root!.Element("StructureFramework.StructureDef")!.Element("category")==null,
-                "Saved JSON and Framework XML contain no structure category");
-            string before=File.ReadAllText(xmlFile);
-            auto.Checked=false;
-            ((TextBox)Field("labelBox")).Text="只保存 JSON";
-            Save();
-            need(File.ReadAllText(xmlFile)==before
-                && !StructureDocument.Load(project).AutoExportOnSave,
-                "Disabling auto export preserves last valid XML");
-            auto.Checked=true;Save();
+                "Saving leaves source JSON untouched and writes no category");
+            ((TextBox)Field("labelBox")).Text="再次保存";
+            need(Save(),"The migrated document can be saved again");
             need(XDocument.Load(xmlFile).Root!.Element("StructureFramework.StructureDef")!
-                .Element("label")!.Value=="只保存 JSON",
-                "Re-enabling auto export updates the canonical definition");
-            var custom=doc.Copy();
-            custom.XmlExportDirectory=Path.Combine(root,"XmlOutput");
-            var res=StructureStorage.SaveProject(custom,catalog,Path.Combine(root,"Custom.structure.json"));
-            need(res.ExportError==null && File.Exists(res.XmlPath)
-                && Path.GetDirectoryName(res.XmlPath)==custom.XmlExportDirectory,
-                "Independent XML destination works with the single standard");
+                .Element("label")!.Value=="再次保存",
+                "Subsequent saves update the same layout");
             var legacy=doc.Copy();
             legacy.ExportProfile="MechProtocol";
             legacy.Items.Add(new(){Kind="Pawn",DefName="Mech_Scyther",X=4});

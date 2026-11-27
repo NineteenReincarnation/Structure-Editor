@@ -29,7 +29,8 @@ internal static class StudioLibraryActivationChecks
             var first = new StructureDocument { DefName = firstId, Label = "第一个结构" };
             first.Items.Add(new PlacedItem { Kind = "Terrain", DefName = "TestDeck", X = 3 });
             first.Save(firstPath);
-            new XDocument(new XElement("Defs", first.ToXml())).Save(xmlPath);
+            new XDocument(first.ToXml()).Save(xmlPath);
+            File.SetLastWriteTimeUtc(xmlPath, DateTime.UtcNow.AddMinutes(-1));
             new StructureDocument { DefName = nextId, Label = "第二个结构" }.Save(nextPath);
 
             typeof(MainForm).GetMethod("MP_ReloadLibrary", hidden)!.Invoke(form, null);
@@ -56,6 +57,15 @@ internal static class StudioLibraryActivationChecks
             library.ActivateEntry(entry);
             if (canvas.Document.Items.Single().X != 5 || Program.Paths.OpenDocuments.Count != 2)
                 throw new InvalidOperationException("Reopening a selected structure lost unsaved edits or duplicated its tab.");
+
+            canvas.Document.Items.Add(new PlacedItem { Kind = "Roof", DefName = "RoofConstructed", X = 5 });
+            canvas.Document.Items.Add(new PlacedItem { Kind = "Marker", DefName = "Dock", X = 5 });
+            bool saved = (bool)typeof(MainForm).GetMethod("SaveDocument", hidden)!.Invoke(form, [false]);
+            var reopened = StructureDocument.Load(xmlPath, catalog);
+            if (!saved || !reopened.Items.Any(item => item.Kind == "Roof") ||
+                !reopened.Items.Any(item => item.Kind == "Marker") ||
+                StructureDocument.Load(firstPath).Items.Single().X != 3)
+                throw new InvalidOperationException("Saving a legacy project must update one canonical XML with its roof and markers.");
         }
         finally
         {

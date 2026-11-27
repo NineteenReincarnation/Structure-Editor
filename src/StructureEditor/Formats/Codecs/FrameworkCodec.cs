@@ -17,7 +17,8 @@ internal static class FrameworkCodec
         var root = new XElement("StructureFramework.StructureDef", new XElement("defName",document.DefName),new XElement("label",document.Label),new XElement("description",document.Description??""),new XElement("schemaVersion",1));
         if(!string.IsNullOrEmpty(document.FrameworkPlacement))root.Add(new XElement("placement",document.FrameworkPlacement));
         if(document.FrameworkTags?.Count>0)root.Add(new XElement("tags",document.FrameworkTags.Select(t=>new XElement("li",t))));
-        var requirements = ExportDependencies.Resolve(document,catalog,"Framework").Where(s=>!s.PackageId.Equals(PackageId,StringComparison.OrdinalIgnoreCase)).ToList();
+        var requirements = ExportDependencies.Resolve(document,catalog,"Framework", includeFramework: false)
+            .Where(s=>!s.PackageId.Equals(PackageId,StringComparison.OrdinalIgnoreCase)).ToList();
         if(requirements.Count>0)root.Add(new XElement("requiredPackages",requirements.Select(s=>new XElement("li",s.PackageId))));
         foreach (var (kind,list,field) in new[]{("Building","things","thingDef"),("Pawn","pawns","pawnKind"),("Terrain","terrain","terrainDef"),("Roof","roofs","roofDef")})
         {

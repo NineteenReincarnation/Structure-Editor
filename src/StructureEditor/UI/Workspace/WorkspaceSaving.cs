@@ -1,5 +1,3 @@
-﻿using System.Xml.Linq;
-
 namespace StructureEditor;
 
 public partial class MainForm
@@ -7,7 +5,7 @@ public partial class MainForm
     private readonly TextBox saveFolderBox=new(){ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical};
     private void RefreshSaveLocation()
     {
-        saveFolderBox.Text=!saveLocationChanged&&currentFile?.EndsWith(".json",StringComparison.OrdinalIgnoreCase)==true?Path.GetDirectoryName(currentFile):OutputFolder;
+        saveFolderBox.Text = Path.GetDirectoryName(ResolveSavePath());
         RefreshExportLocation();
     }
     private void SetSaveDirectory()
@@ -16,52 +14,40 @@ public partial class MainForm
         if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         Program.Paths.SaveDirectory=dialog.SelectedPath;Program.SavePaths();saveLocationChanged=true;RefreshSaveLocation();status.Text="工程保存目录："+dialog.SelectedPath;
     }
+    private string ResolveSavePath()
+    {
+        string library = Compatibility.MP_LayoutLocations.Library(catalog);
+        bool native = Compatibility.MP_LayoutLocations.IsNativeDef(currentFile, library);
+        return StructureStorage.ResolveTarget(native ? null : currentFile,
+            activeDocument?.LastSavedId ?? activeDocument?.SourceId, document.DefName,
+            native && !saveLocationChanged ? library : OutputFolder, saveLocationChanged);
+    }
+
     private bool SaveDocument(bool choose)
     {
         if(namingSwitchDelay.Enabled)ResolveNamingSelection();
-        CommitInspectorEdit();CommitMetadata();_ = document.ToXml();
-        string previousId=currentFile?.EndsWith(".json",StringComparison.OrdinalIgnoreCase)==true&&File.Exists(currentFile)?StructureDocument.Load(currentFile).DefName:null;
-        string path=StructureStorage.ResolveTarget(currentFile,previousId,document.DefName,OutputFolder,saveLocationChanged);
+        CommitInspectorEdit(); CommitMetadata(); document.ValidateDefName();
+        EnsureWorkspaceDocument();
+        string path = ResolveSavePath();
         if(choose||currentFile==null)
         {
-            using SaveFileDialog dialog=new(){Title="保存结构工程",Filter="结构工程|*.structure.json",InitialDirectory=Path.GetDirectoryName(path),FileName=Path.GetFileName(path),DefaultExt="structure.json",AddExtension=true};
+            using SaveFileDialog dialog=new(){Title="保存结构 XML",Filter="结构 XML|*.xml",InitialDirectory=Path.GetDirectoryName(path),FileName=Path.GetFileName(path),DefaultExt="xml",AddExtension=true};
             if(dialog.ShowDialog(this)!=DialogResult.OK)return false;path=dialog.FileName;
         }
-        StructureStorage.CheckDuplicate(path,document.DefName,Path.GetDirectoryName(path)!);
+        if (Compatibility.MP_LayoutLocations.IsNativeDef(path, Compatibility.MP_LayoutLocations.Library(catalog)))
+            throw new InvalidOperationException("请把结构 XML 保存到 MechProtocol 的 1.7/StructureLayouts。");
         CheckWorkspaceSaveTarget(path);
-        var result=StructureStorage.SaveProject(document,catalog,path);currentFile=path;saveLocationChanged=false;dirty=false;
-        activeDocument.LastSavedId=document.DefName;if(result.ExportError==null){activeDocument.LastXmlPath=result.XmlPath;MP_RecordExportTarget(result.XmlPath);}
+        StructureStorage.ExportXml(document, catalog, path, "Framework");
+        currentFile=path;saveLocationChanged=false;dirty=false;
+        activeDocument.LastSavedId = document.DefName;
+        activeDocument.LastXmlPath = path;
         Program.Paths.SaveDirectory=Path.GetDirectoryName(path);RememberDocument(path);PersistWorkspace();RefreshSaveLocation();UpdateTitle();
         if (MP_libraryLoaded) MP_ReloadLibrary();
-        exportResult.Text=result.ExportError!=null?"工程已保存；XML 未更新：\n"+result.ExportError:result.XmlPath!=null?"XML 已更新：\n"+result.XmlPath:"工程已保存（自动导出已关闭）。";
-        exportResult.ForeColor=result.ExportError==null?muted:Color.Salmon;
+        exportResult.Text = "结构已保存";
+        exportResult.ForeColor = muted;
         exportResult.Visible = true;
-        status.Text=result.ExportError!=null?"工程已保存；XML 导出失败："+result.ExportError:result.XmlPath!=null?"工程和 XML 已保存："+result.XmlPath:"已保存工程："+path;
-        if(result.ExportError!=null) MessageBox.Show(this,"JSON 工程已保存。XML 未更新：\n\n"+result.ExportError+"\n\n请检查工程页的导出问题或调整 XML 目录后重试。","自动导出失败",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        status.Text = "已保存结构：" + path;
         return true;
-    }
-    private void ExportLayout()
-    {
-        CommitInspectorEdit();CommitMetadata();
-        var review=MP_ExportReview.Inspect(document,catalog,"Framework");
-        if(!review.CanExport)
-        {
-            MessageBox.Show(this,string.Join("\n",review.Issues.Where(i=>i.IsError).Take(12).Select(i=>i.Message)),
-                "导出检查",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-            return;
-        }
-        using SaveFileDialog dialog=new()
-        {
-            Title="导出 Structure Framework XML（"+review.Dependencies.Count+" 个依赖）",
-            Filter="布局 XML|*.xml",
-            InitialDirectory=Path.GetDirectoryName(StructureStorage.XmlTarget(document,currentFile,OutputFolder)),
-            FileName=document.DefName+".xml",DefaultExt="xml",AddExtension=true
-        };
-        if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-        CheckWorkspaceExportTarget(dialog.FileName);
-        StructureStorage.ExportXml(document,catalog,dialog.FileName,"Framework");
-        MP_RecordExportTarget(dialog.FileName);
-        status.Text="已导出 Structure Framework 布局："+dialog.FileName;
     }
     private void ExportBundle()
     {
@@ -74,11 +60,10 @@ public partial class MainForm
     private StructureDocument LoadChosenDefinition(string file)
     {
         if(file.EndsWith(".json",StringComparison.OrdinalIgnoreCase))return StructureDocument.Load(file,catalog);
-        var root=XDocument.Load(file).Root;
-        var choices=(root.Name.LocalName=="Defs"?root.Elements():new[]{root}).Where(e=>e.Name.LocalName is "PrefabDef" or "StructureFramework.StructureDef" or "MechProtocol.MP_StructureDef" or "StructureEditor.StructureDef").Where(e=>!string.Equals((string)e.Attribute("Abstract"),"true",StringComparison.OrdinalIgnoreCase)).ToList();
-        if(choices.Count<=1)return StructureDocument.Load(file,catalog);
+        var choices = MP_structureHeaders.Read(file);
+        if (choices.Count <= 1) return StructureDocument.Load(file, catalog, choices.Count == 1 ? choices[0].Id : null);
         using Form picker=new(){Text="选择要打开的结构",Size=new(540,430),StartPosition=FormStartPosition.CenterParent,Font=Font,BackColor=surface,ForeColor=text};
-        ListBox list=new(){Dock=DockStyle.Fill,BackColor=surface,ForeColor=text};foreach(var choice in choices)list.Items.Add((string)choice.Element("defName"));list.SelectedIndex=0;
+        ListBox list=new(){Dock=DockStyle.Fill,BackColor=surface,ForeColor=text};foreach(var choice in choices)list.Items.Add(choice.Id);list.SelectedIndex=0;
         Button open=MakeButton("打开",0,0,90);open.Dock=DockStyle.Bottom;open.Click+=(_,_)=>picker.DialogResult=DialogResult.OK;list.DoubleClick+=(_,_)=>picker.DialogResult=DialogResult.OK;picker.Controls.Add(list);picker.Controls.Add(open);
         return picker.ShowDialog(this)==DialogResult.OK?StructureDocument.Load(file,catalog,list.SelectedItem?.ToString()):null;
     }

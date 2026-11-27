@@ -1,8 +1,7 @@
-﻿namespace StructureEditor;
+namespace StructureEditor;
 
 public partial class MainForm
 {
-    private readonly CheckBox autoExport = new() { Text = "保存时自动导出 XML", AutoSize = true, Checked = true };
     private readonly TextBox xmlPathBox = new() { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical };
     private readonly Label exportResult = new() { AutoEllipsis = true };
     private readonly Label MP_exportReviewStatus = new() { AutoSize = true };
@@ -53,39 +52,10 @@ public partial class MainForm
 
     }
 
-    private void MP_RecordExportTarget(string path)
-    {
-        if (currentFile == null || string.IsNullOrWhiteSpace(path)) return;
-        Program.Paths.MP_XmlExportPaths ??= new(StringComparer.OrdinalIgnoreCase);
-        Program.Paths.MP_XmlExportPaths[Path.GetFullPath(currentFile)] = Path.GetFullPath(path);
-        if (activeDocument != null) activeDocument.LastXmlPath = Path.GetFullPath(path);
-        Program.SavePaths();
-    }
-
     private void RefreshExportLocation()
     {
-        string nextPath = StructureStorage.XmlTarget(document,
-            saveLocationChanged ? null : currentFile, OutputFolder);
+        string nextPath = ResolveSavePath();
         if (xmlPathBox.Text != nextPath) xmlPathBox.Text = nextPath;
         MP_ScheduleExportReview();
-    }
-    private void SetXmlDirectory()
-    {
-        CommitMetadata();
-        using FolderBrowserDialog dialog = new() { Description = "选择 XML 导出目录", SelectedPath = Path.GetDirectoryName(StructureStorage.XmlTarget(document, currentFile, OutputFolder)), UseDescriptionForTitle = true };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        Snapshot(); document.XmlExportDirectory = dialog.SelectedPath; dirty = true; UpdateTitle(); RefreshExportLocation();
-        exportResult.Text = "XML 输出目录已更新。"; exportResult.Visible = true;
-    }
-    private void ExportToConfiguredLocation()
-    {
-        if (namingSwitchDelay.Enabled) ResolveNamingSelection();
-        CommitInspectorEdit(); CommitMetadata();
-        string path = StructureStorage.XmlTarget(document, saveLocationChanged ? null : currentFile, OutputFolder);
-        CheckWorkspaceExportTarget(path);
-        StructureStorage.ExportXml(document, catalog, path, "Framework");
-        MP_RecordExportTarget(path);
-        exportResult.ForeColor = muted; exportResult.Text = "XML 已导出"; exportResult.Visible = true; status.Text = "已导出布局：" + path;
-        RefreshExportLocation();
     }
 }

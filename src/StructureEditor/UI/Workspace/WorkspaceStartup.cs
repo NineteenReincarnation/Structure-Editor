@@ -67,6 +67,8 @@ public partial class MainForm
                     {
                         if (!File.Exists(file) && Path.GetFileNameWithoutExtension(file) == MP_ClusterNaming.LegacyStarterDefName)
                             file = Path.Combine(Path.GetDirectoryName(file)!, MP_ClusterNaming.DefaultDefName + ".xml");
+                        if (!File.Exists(file))
+                            file = MP_LayoutLocations.FindMovedLayout(source, file, Program.Paths.LastDefinition) ?? file;
                         if (File.Exists(file)) try { restored = StructureDocument.Load(file,source,Program.Paths.LastDefinition); } catch (Exception ex) { warning = "上次工程未恢复：" + ex.Message; }
                     }
                     // Return the loaded catalog immediately. Thumbnail decoding now
@@ -97,6 +99,7 @@ public partial class MainForm
             finally { filtering = false; }
             canvas.Document = document; RefreshMetadata(); RefreshPacks(); RefreshGroups(); FilterPalette(); MP_RefreshClusterCpCatalog(); canvas.CenterView();
             if (restoreWorkspace) RestoreWorkspace();
+            if (MP_libraryLoaded) MP_ReloadLibrary();
             textureRefresh.Start(); CatalogLoadMilliseconds = timer.ElapsedMilliseconds;
             status.Text = result.Warning ?? $"已读取 {catalog.Items.Count} 项素材 · " +
                 (catalog.MP_UsedWarmCache ? "缓存加速" : "已更新缓存") + " · 预览按需加载";

@@ -51,7 +51,7 @@ internal static class MP_ExportReview
         }
         try
         {
-            result.Dependencies.AddRange(ExportDependencies.Resolve(document, catalog, "Framework"));
+            result.Dependencies.AddRange(ExportDependencies.Resolve(document, catalog, "Framework", includeFramework: false));
             foreach (CatalogSource dependency in result.Dependencies)
             {
                 if (!catalog.Sources.Any(s => s.PackageId.Equals(dependency.PackageId, StringComparison.OrdinalIgnoreCase)))
@@ -61,7 +61,12 @@ internal static class MP_ExportReview
         catch (Exception ex) { result.Error("解析依赖失败：" + ex.Message); }
         if (result.Errors == 0)
         {
-            try { _ = ExportDependencies.Xml(document, catalog, "Framework"); }
+            try
+            {
+                document.ValidateDefName();
+                foreach (string modifier in document.Items.SelectMany(item => item.FrameworkModifiers ?? new()))
+                    _ = XElement.Parse(modifier);
+            }
             catch (Exception ex) { result.Error(ex.Message); }
         }
         return result;

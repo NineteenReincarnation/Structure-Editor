@@ -1,4 +1,4 @@
-﻿using StructureEditor.Compatibility;
+using StructureEditor.Compatibility;
 
 namespace StructureEditor;
 
@@ -141,11 +141,10 @@ public partial class MainForm
         var matches = library.Where(e => e.Id == id).ToList();
         if (matches.Count > 0)
         {
-            // The editable project is authoritative when its exported XML also exists.
             var match = matches.OrderBy(e => MP_IsProjectStructure(e.File) ? 0 : 1)
+                .ThenByDescending(e => File.GetLastWriteTimeUtc(e.File))
                 .ThenBy(e => e.File.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
                 .ThenBy(e => Program.Paths.RecentDocuments.FindIndex(p => SamePath(p, e.File)) is int index && index >= 0 ? index : int.MaxValue)
-                .ThenByDescending(e => File.GetLastWriteTimeUtc(e.File))
                 .ThenBy(e => e.File, StringComparer.OrdinalIgnoreCase).First();
             OpenWorkspaceFile(match.File, id); return;
         }
@@ -171,21 +170,20 @@ public partial class MainForm
         if (!document.DefName.StartsWith("MP_Cluster_", StringComparison.Ordinal)) return;
         string error = MPClusterPresets.Validate(document.DefName, document.Label);
         if (error != null) throw new InvalidOperationException(error);
-        string xmlTarget = StructureStorage.XmlTarget(document, path, OutputFolder);
+        string layoutLibrary = Compatibility.MP_LayoutLocations.Library(catalog);
         foreach (var entry in LibraryDefinitions().Where(e => e.Id == document.DefName))
         {
+            if (Compatibility.MP_LayoutLocations.IsLayout(path, layoutLibrary) &&
+                Compatibility.MP_LayoutLocations.IsNativeDef(entry.File, layoutLibrary))
+                throw new InvalidOperationException("此编号属于 MechProtocol 的原生机械集群。另存为普通结构时，请使用新的 DefName。");
             bool source = document.DefName == activeDocument.SourceId && SamePath(entry.File, activeDocument.SourceFile);
             bool ownProject = SamePath(entry.File, currentFile) && currentFile?.EndsWith(".json", StringComparison.OrdinalIgnoreCase) == true;
-            bool pairedXml = activeDocument.SourceFile != null && document.DefName == activeDocument.SourceId && SamePath(entry.File, xmlTarget)
+            bool pairedXml = activeDocument.SourceFile != null && document.DefName == activeDocument.SourceId && SamePath(entry.File, path)
                 || document.DefName == activeDocument.LastSavedId && SamePath(entry.File, activeDocument.LastXmlPath);
+            string legacyJson = Path.ChangeExtension(path, ".structure.json");
+            ownProject |= activeDocument.SourceFile != null && SamePath(entry.File, legacyJson);
             if (!source && !ownProject && !pairedXml) throw new InvalidOperationException("编号已占用：" + entry.Label + "。请使用下一个空号。");
         }
     }
-    private void CheckWorkspaceExportTarget(string xmlPath)
-    {
-        CheckWorkspaceSaveTarget(StructureStorage.ResolveTarget(currentFile, null, document.DefName, OutputFolder, saveLocationChanged));
-        if (documents.Any(s => s != activeDocument && s.Document.DefName == document.DefName &&
-            (SamePath(s.File, xmlPath) || SamePath(StructureStorage.XmlTarget(s.Document, s.File, s.SaveDirectory ?? OutputFolder), xmlPath))))
-            throw new InvalidOperationException("输出文件正在另一文档中编辑。");
-    }
+
 }

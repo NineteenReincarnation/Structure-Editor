@@ -148,12 +148,13 @@ public partial class MainForm
         if (item == null) return;
         RememberAsset(item);
         MP_assetView?.MarkSelected(item);
-        bool keepRectangle = canvas.Tool == CanvasTool.Rectangle && StructureDocument.IsSurface(item.Kind);
+        bool keepSurfaceTool = canvas.Tool is CanvasTool.Rectangle or CanvasTool.RectangleOutline or CanvasTool.Line or CanvasTool.Fill
+            && StructureDocument.IsSurface(item.Kind);
         if (item.Kind == "Roof") SelectCanvasLayer("Roof");
         else if (canvas.EditLayer is "Roof" or "Marker") SelectCanvasLayer(null);
         canvas.Brush = item;
         canvas.BrushRotation = item.Kind == "Pawn" ? 2 : 0;
-        canvas.Tool = keepRectangle ? CanvasTool.Rectangle : CanvasTool.Place;
+        canvas.Tool = keepSurfaceTool ? canvas.Tool : CanvasTool.Place;
         canvas.ClearSelection();
         ShowItem(item, null);
         canvas.Invalidate();

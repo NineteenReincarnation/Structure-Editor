@@ -77,7 +77,9 @@ internal static class StudioWorkspaceChecks
             tier.SelectedIndex = 4; variant.Value = 87; Call("ActivateNamedCluster");
             need((string)Field("currentFile") == pairedJson && ((StructureDocument)Field("document")).Items.Single().X == 9, "Content-based lookup prefers JSON over its exported XML even with a different filename");
             ((TextBox)Field("labelBox")).Text = paired.Label; // Commit still uses the selected document.
-            need((bool)Call("SaveDocument", false) && StructureDocument.Load(pairedXml).Items.Single().X == 9, "Explicit Save updates the selected JSON and paired XML rather than another structure");
+            need((bool)Call("SaveDocument", false) && (string)Field("currentFile") == pairedXml
+                && StructureDocument.Load(pairedXml).Items.Single().X == 9,
+                "Explicit Save migrates the selected project to its paired XML");
             tier.SelectedIndex = 0; variant.Value = 1; Call("ActivateNamedCluster");
             bool rejected = false;
             try { Call("CheckWorkspaceSaveTarget", shared); } catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException) { rejected = true; }

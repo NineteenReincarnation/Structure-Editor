@@ -34,7 +34,7 @@ internal static class StudioChecks
         Need(StructureDocument.Load(legacyPath).Items.Count==3,"Legacy XML import/export remains compatible");
         MP_StructureRenameChecks.Run(folder,Need);
         MP_ShieldRangesChecks.Run(Need);
-        Need(StructureStorage.ResolveTarget(legacyPath,legacy.DefName,legacy.DefName,folder,false)==Path.Combine(folder,legacy.DefName+".structure.json"),"Saving an imported XML creates a native project without overwriting the source");
+        Need(StructureStorage.ResolveTarget(legacyPath,legacy.DefName,legacy.DefName,folder,false)==legacyPath,"Saving an imported XML reuses its layout path");
         var common=catalog.Items.Where(i=>CatalogCollections.Matches(i,1,paths.Favorites,paths.RecentAssets)).ToList();Need(common.Any(i=>i.DefName=="Wall")&&common.Any(i=>i.DefName=="Bed"),"Common assets span construction and furniture");
         var wall=catalog.Find("Building","Wall");var settings=new StudioPaths{Favorites=new(){CatalogCollections.Key(wall)},RecentAssets=new(){CatalogCollections.Key(wall)}};
         Need(CatalogCollections.Matches(wall,2,settings.Favorites,settings.RecentAssets)&&CatalogCollections.Matches(wall,3,settings.Favorites,settings.RecentAssets),"Favorites and recent collections are independent of source/type");

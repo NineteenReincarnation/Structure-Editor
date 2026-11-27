@@ -112,7 +112,9 @@ public partial class MainForm : Form
     }
     private async void LoadCatalog() => await LoadCatalogAsync();
     private string StructuresFolder => Directory.Exists(Program.StructureLibraryFolder) ? Program.StructureLibraryFolder : Program.DefaultProjects;
-    private string OutputFolder => string.IsNullOrWhiteSpace(Program.Paths.SaveDirectory) ? StructuresFolder : Program.Paths.SaveDirectory;
+    private string OutputFolder => string.IsNullOrWhiteSpace(Program.Paths.SaveDirectory)
+        ? StructureEditor.Compatibility.MP_LayoutLocations.Library(catalog) ?? StructuresFolder
+        : Program.Paths.SaveDirectory;
     private string FilterKind => kindBox.SelectedIndex is >= 0 and <= 3 ? new[] { "Building", "Pawn", "Terrain", "Roof" }[kindBox.SelectedIndex] : null;
     private bool ClusterScope => scopeBox.SelectedIndex == 4;
 }

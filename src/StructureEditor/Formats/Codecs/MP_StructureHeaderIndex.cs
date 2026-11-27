@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Xml.Linq;
+using System.Xml;
 
 namespace StructureEditor;
 
@@ -69,18 +69,38 @@ internal sealed class MP_StructureHeaderIndex
                 ? labelElement.GetString() : null;
             return [(id, string.IsNullOrWhiteSpace(label) ? id : label)];
         }
-        XElement root = XDocument.Load(file).Root;
-        var definitions = root?.Name.LocalName == "Defs" ? root.Elements()
-            : root == null ? Enumerable.Empty<XElement>() : new[] { root };
-        return definitions
-            .Where(e => e.Name.LocalName is "MechProtocol.MP_StructureDef"
-                or "StructureFramework.StructureDef"
-                or "StructureEditor.StructureDef" or "PrefabDef")
-            .Where(e => !string.Equals((string)e.Attribute("Abstract"), "true",
-                StringComparison.OrdinalIgnoreCase))
-            .Select(e => ((string)e.Element("defName"), (string)e.Element("label")))
-            .Where(pair => !string.IsNullOrWhiteSpace(pair.Item1))
-            .Select(pair => (Id: pair.Item1, Label: pair.Item2 ?? pair.Item1))
-            .ToArray();
+        using XmlReader reader = XmlReader.Create(file, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true
+        });
+        reader.MoveToContent();
+        int definitionDepth = reader.LocalName == "Defs" ? 1 : 0;
+        var headers = new List<(string Id, string Label)>();
+        while (!reader.EOF)
+        {
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != definitionDepth)
+            { reader.Read(); continue; }
+            if (reader.LocalName is not ("MechProtocol.MP_StructureDef" or "StructureFramework.StructureDef"
+                or "StructureEditor.StructureDef" or "PrefabDef") ||
+                string.Equals(reader.GetAttribute("Abstract"), "true", StringComparison.OrdinalIgnoreCase))
+            { reader.Skip(); continue; }
+            string id = null, label = null;
+            using (XmlReader definition = reader.ReadSubtree())
+            {
+                definition.Read();
+                definition.Read();
+                while (!definition.EOF)
+                {
+                    if (definition.NodeType != XmlNodeType.Element || definition.Depth != 1)
+                    { definition.Read(); continue; }
+                    if (definition.LocalName == "defName" && id == null) id = definition.ReadElementContentAsString();
+                    else if (definition.LocalName == "label" && label == null) label = definition.ReadElementContentAsString();
+                    else definition.Skip();
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(id)) headers.Add((id, label ?? id));
+            reader.Read();
+        }
+        return headers;
     }
 }

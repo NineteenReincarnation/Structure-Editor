@@ -87,12 +87,13 @@ public partial class MainForm
     {
         MP_libraryPreviewDelay.Stop();
         MP_CancelLibraryPreview();
-        // One editable structure per DefName. Prefer JSON over exported XML.
+        // A legacy project and its layout share one row. Open the latest edit.
         MP_libraryEntries = LibraryDefinitions()
             .GroupBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
                 var chosen = group.OrderBy(item => MP_IsProjectStructure(item.File) ? 0 : 1)
+                    .ThenByDescending(item => File.GetLastWriteTimeUtc(item.File))
                     .ThenBy(item =>
                         item.File.EndsWith(".structure.json", StringComparison.OrdinalIgnoreCase) ? 0 :
                         item.File.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? 1 : 2)

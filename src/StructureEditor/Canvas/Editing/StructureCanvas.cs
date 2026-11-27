@@ -59,8 +59,13 @@ public partial class StructureCanvas
     {
         if (item.Kind != "Marker") exposedDeck = null;
         if (item.Kind != "Terrain") { solidDirty = true; return; }
-        foreach (Point p in new[] { new Point(item.X, item.Z), new(item.X + 1, item.Z), new(item.X - 1, item.Z), new(item.X, item.Z + 1), new(item.X, item.Z - 1) })
-            if (terrainCache.Remove(StructureIndex.Chunk(p), out var image)) image.Dispose();
+        Point chunk = StructureIndex.Chunk(new Point(item.X, item.Z));
+        if (terrainCache.Remove(chunk, out var own)) own.Dispose();
+        foreach (Point step in Neighbors)
+        {
+            Point neighbor = StructureIndex.Chunk(new Point(item.X + step.X, item.Z + step.Y));
+            if (neighbor != chunk && terrainCache.Remove(neighbor, out var image)) image.Dispose();
+        }
     }
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -99,15 +104,23 @@ public partial class StructureCanvas
                 foreach (var item in selection) { var r = ScreenRect(StructureDocument.Footprint(item, Catalog)); if (r.IntersectsWith(ClientRectangle)) g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
             else { var r = ScreenRect(BoundsFor(selection)); g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
         }
-        if (boxing || rectangle)
+        if (rectangle && Tool == CanvasTool.Line)
+        {
+            using var brushPreview = new SolidBrush(Color.FromArgb(65, MP_StudioTheme.Text));
+            foreach (Point center in LineCells(gestureStart, Grid(lastMouse)))
+                foreach (Point cell in SurfaceFootprint(center))
+                    g.FillRectangle(brushPreview, ScreenRect(new Rectangle(cell, new Size(1, 1))));
+        }
+        else if (boxing || rectangle)
         {
             Rectangle cells = Between(gestureStart, Grid(lastMouse)); RectangleF box = ScreenRect(cells);
             Color color = boxing ? Color.FromArgb(106, 199, 225) : Color.FromArgb(137, 218, 166);
             using SolidBrush fill = new(Color.FromArgb(42, color)); using Pen edge = new(color, 2) { DashStyle = DashStyle.Dash };
-            g.FillRectangle(fill, box); g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height);
+            if (Tool != CanvasTool.RectangleOutline || boxing) g.FillRectangle(fill, box);
+            g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height);
             TextRenderer.DrawText(g, $"{cells.Width} × {cells.Height}" + (boxing ? " 框选" : $"  ·  {cells.Width * cells.Height} 格"), Font, Point.Round(new(box.X + 5, box.Y + 5)), Color.White, Color.FromArgb(37, 53, 60));
         }
-        else if (!panning && Tool is CanvasTool.Place or CanvasTool.Rectangle or CanvasTool.Erase && ClientRectangle.Contains(lastMouse))
+        else if (!panning && Tool is CanvasTool.Place or CanvasTool.Rectangle or CanvasTool.RectangleOutline or CanvasTool.Line or CanvasTool.Fill or CanvasTool.Erase && ClientRectangle.Contains(lastMouse))
         {
             Point p = Grid(lastMouse);
             if (Tool == CanvasTool.Erase)
@@ -133,6 +146,12 @@ public partial class StructureCanvas
                 TextRenderer.DrawText(g, $"粘贴 {items.Count} 项 · Q/E 旋转", Font,
                     new Point((int)Math.Clamp(box.Left, 0, Math.Max(0, Width - 200)), (int)Math.Clamp(box.Top - Font.Height - 5, 0, Math.Max(0, Height - Font.Height))),
                     valid ? Color.LightGreen : Color.Salmon, Color.FromArgb(29, 34, 37));
+            }
+            else if (StructureDocument.IsSurface(Brush?.Kind) && VisibleLayers.Contains(Brush.Kind))
+            {
+                using var brushPreview = new SolidBrush(Color.FromArgb(65, MP_StudioTheme.Text));
+                var cells = Tool is CanvasTool.Place or CanvasTool.Line ? SurfaceFootprint(p) : new[] { p };
+                foreach (Point cell in cells) g.FillRectangle(brushPreview, ScreenRect(new Rectangle(cell, new Size(1, 1))));
             }
             else if (Brush != null && VisibleLayers.Contains(Brush.Kind))
             {

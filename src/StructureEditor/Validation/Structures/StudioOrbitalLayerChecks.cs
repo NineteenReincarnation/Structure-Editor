@@ -48,5 +48,20 @@ internal static class StudioOrbitalLayerChecks
         canvas.RenameSelectedMarker("Entry");
         if (!imported.Items.Any(item => item.Kind == "Marker" && item.DefName == "Entry.Facing" && item.Z == -2))
             throw new InvalidOperationException("Renaming a marker failed to preserve its facing partner.");
+
+        var floor = new CatalogItem { Kind = "Terrain", DefName = "Trim" };
+        catalog.Items.Add(floor);
+        var brushLayout = new StructureDocument { DefName = "SE_SurfaceBrushes" };
+        canvas.Document = brushLayout;
+        canvas.Brush = floor;
+        canvas.Tool = CanvasTool.RectangleOutline;
+        canvas.PaintRectangle(new Rectangle(0, 0, 5, 5));
+        if (brushLayout.Items.Count != 16 || brushLayout.Items.Any(item => item.X == 2 && item.Z == 2))
+            throw new InvalidOperationException("The outline brush filled the rectangle interior.");
+        canvas.Tool = CanvasTool.Fill;
+        canvas.Brush = catalog.Find("Terrain", "Deck");
+        canvas.FillSurface(new Point(2, 2));
+        if (brushLayout.Items.Count != 25 || brushLayout.Items.Count(item => item.DefName == "Deck") != 9)
+            throw new InvalidOperationException("Fill escaped the boundary or left gaps.");
     }
 }

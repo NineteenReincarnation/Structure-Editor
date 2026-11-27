@@ -88,7 +88,12 @@ public partial class MainForm
             string defs = Path.Combine(root, "Defs", "Structures");
             if (Directory.Exists(defs)) folders.Add(defs);
             foreach (string version in Directory.EnumerateDirectories(root).Where(p => char.IsDigit(Path.GetFileName(p)[0])))
-            { defs = Path.Combine(version, "Defs", "Structures"); if (Directory.Exists(defs)) folders.Add(defs); }
+            {
+                defs = Path.Combine(version, "Defs", "Structures");
+                if (Directory.Exists(defs)) folders.Add(defs);
+                string layouts = Path.Combine(version, "StructureLayouts");
+                if (Directory.Exists(layouts)) folders.Add(layouts);
+            }
         }
         return folders.Where(Directory.Exists);
     }
@@ -249,8 +254,10 @@ public partial class MainForm
         EnsureWorkspaceDocument(); var original = activeDocument;
         foreach (var reference in Program.Paths.OpenDocuments.ToArray())
         {
-            if (!File.Exists(reference.File) || SamePath(reference.File, currentFile) && reference.Definition == document.DefName) continue;
-            try { OpenWorkspaceFile(reference.File, reference.Definition); }
+            string path = File.Exists(reference.File) ? reference.File
+                : Compatibility.MP_LayoutLocations.FindMovedLayout(catalog, reference.File, reference.Definition);
+            if (path == null || SamePath(path, currentFile) && reference.Definition == document.DefName) continue;
+            try { OpenWorkspaceFile(path, reference.Definition); }
             catch (Exception ex) { status.Text = "工作栏恢复失败：" + Path.GetFileName(reference.File) + " · " + ex.Message; }
         }
         if (documents.Contains(original)) SwitchWorkspaceDocument(original); RefreshDocumentTabs();

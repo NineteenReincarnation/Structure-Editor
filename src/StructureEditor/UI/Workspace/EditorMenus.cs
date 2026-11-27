@@ -19,7 +19,6 @@ public partial class MainForm
         recent.DropDownOpening += (_, _) => { recent.DropDownItems.Clear(); foreach (string path in Program.Paths.RecentDocuments.Where(File.Exists).Take(12)) AddMenuAction(recent, Path.GetFileName(path), () => OpenDocumentPath(path)); if (recent.DropDownItems.Count == 0) recent.DropDownItems.Add(new ToolStripMenuItem("无最近工程") { Enabled = false }); };
         file.DropDownItems.Add(new ToolStripSeparator()); AddMenuAction(file, "保存", () => SaveDocument(false), Keys.Control | Keys.S); AddMenuAction(file, "另存为…", () => SaveDocument(true), Keys.Control | Keys.Shift | Keys.S);
         ToolStripMenuItem export = new("导出"); file.DropDownItems.Add(export);
-        AddMenuAction(export,"Structure Framework XML…",ExportLayout);
         AddMenuAction(export,"独立结构内容包…",ExportBundle);
         AddMenuAction(export,"PNG 预览…",ExportPreview);
         AddMenuAction(file, "工程保存目录…", SetSaveDirectory); file.DropDownItems.Add(new ToolStripSeparator()); AddMenuAction(file, "关闭工程", CloseWorkspaceDocument, Keys.Control | Keys.W); AddMenuAction(file, "退出", Close, Keys.Alt | Keys.F4);
@@ -42,6 +41,9 @@ public partial class MainForm
         prefs.DropDownItems.Add(soundToggle);
         AddMenuAction(edit,"重新读取素材",LoadCatalog,Keys.F5);
         AddMenuAction(objects, "顺时针旋转 90°", canvas.Rotate, Keys.R); AddMenuAction(objects, "吸取为放置笔刷", canvas.Eyedropper, Keys.I); AddMenuAction(objects, "加入 / 取消收藏", ToggleFavorite); AddMenuAction(objects, "居中显示所选", canvas.CenterSelection, Keys.Control | Keys.Home);
+        var brushMenu = new ToolStripMenuItem("地板与屋顶笔刷");
+        PopulateSurfaceBrushes(brushMenu);
+        objects.DropDownItems.Add(brushMenu);
         var addMarker = AddMenuAction(objects, "放置命名锚点…", () => EditMarkerName(false));
         var renameMarker = AddMenuAction(objects, "重命名所选锚点…", () => EditMarkerName(true));
         objects.DropDownOpening += (_, _) =>

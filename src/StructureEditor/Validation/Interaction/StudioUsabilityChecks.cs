@@ -43,11 +43,11 @@ internal static class StudioUsabilityChecks
         canvas.RightClick(Point.Empty);
         need(!doc.Items.Any(i => i.X == 0 && i.Z == 0), "A second right click must delete the floor below the removed building");
 
-        string output = Path.Combine(folder, "CustomSaveDirectory"), imported = Path.Combine(folder, "Imported", "custom.structure.json");
+        string output = Path.Combine(folder, "CustomSaveDirectory"), imported = Path.Combine(folder, "Imported", "custom.xml");
         need(StructureStorage.ResolveTarget(imported, "MP_A", "MP_A", output, false) == imported, "Save must keep an external opened file at its actual path");
-        need(StructureStorage.ResolveTarget(null, null, "MP_A", output, false) == Path.Combine(output, "MP_A.structure.json"), "A new document must honor its configured output directory");
-        need(StructureStorage.ResolveTarget(imported, "MP_A", "MP_A", output, true) == Path.Combine(output, "MP_A.structure.json"), "Changing the save directory must relocate the next save");
-        need(StructureStorage.ResolveTarget(imported, "MP_A", "MP_B", output, false) == Path.Combine(Path.GetDirectoryName(imported)!, "MP_B.structure.json"), "Renaming a Def must create a new file beside the current one");
+        need(StructureStorage.ResolveTarget(null, null, "MP_A", output, false) == Path.Combine(output, "MP_A.xml"), "A new document must honor its configured output directory");
+        need(StructureStorage.ResolveTarget(imported, "MP_A", "MP_A", output, true) == Path.Combine(output, "MP_A.xml"), "Changing the save directory must relocate the next save");
+        need(StructureStorage.ResolveTarget(imported, "MP_A", "MP_B", output, false) == Path.Combine(Path.GetDirectoryName(imported)!, "MP_B.xml"), "Renaming a Def must create a new file beside the current one");
         var settings = new StudioPaths { SaveDirectory = output, ExtraMods = new() { "extra mod" } };
         var restored = JsonSerializer.Deserialize<StudioPaths>(JsonSerializer.Serialize(settings));
         need(restored.SaveDirectory == output && restored.ExtraMods.SequenceEqual(settings.ExtraMods), "Save-directory preferences must roundtrip without losing other settings");

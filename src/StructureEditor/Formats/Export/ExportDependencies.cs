@@ -5,7 +5,7 @@ namespace StructureEditor;
 
 internal static class ExportDependencies
 {
-    public static List<CatalogSource> Resolve(StructureDocument document,Catalog catalog,string profile)
+    public static List<CatalogSource> Resolve(StructureDocument document,Catalog catalog,string profile, bool includeFramework = true)
     {
         var requirements=new Dictionary<string,CatalogSource>(StringComparer.OrdinalIgnoreCase);
         void Add(string package)
@@ -15,7 +15,7 @@ internal static class ExportDependencies
             requirements.Add(package,source);
             foreach(string dependency in source.Dependencies)Add(dependency);
         }
-        Add(FrameworkCodec.PackageId);
+        if (includeFramework) Add(FrameworkCodec.PackageId);
         if(FrameworkCodec.NeedsMpDormancy(document,catalog))Add("Anno.MechProtocol");
         foreach(string package in document.RequiredPackages??new())Add(package);
         foreach(var item in document.Items)
@@ -32,10 +32,11 @@ internal static class ExportDependencies
     public static XDocument Xml(StructureDocument document,Catalog catalog,string profile = null)
     {
         if(catalog==null)throw new InvalidOperationException("素材尚未加载。");
-        var dependencies=Resolve(document,catalog,"Framework");
+        XElement definition = FrameworkCodec.Export(document, catalog);
+        var dependencies = definition.Element("requiredPackages")?.Elements("li").Select(item => item.Value) ?? [];
         return new XDocument(new XDeclaration("1.0","utf-8",null),
-            new XComment("Structure Framework v1; requires: "+string.Join(", ",dependencies.Select(s=>s.PackageId))),
-            new XElement("Defs",FrameworkCodec.Export(document,catalog)));
+            new XComment("Structure layout v1; assets: " + string.Join(", ", dependencies)),
+            new XElement("Defs",definition));
     }
     // Historical Universal companion name used only for safe cleanup.
     internal static string MP_EnhancedName(string defName) =>
