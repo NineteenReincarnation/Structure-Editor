@@ -24,7 +24,8 @@ public partial class MainForm
             // fast drag and leave pale placeholder tiles on screen.
             MP_assetView?.RefreshVisible();
             MP_cpMotionView?.RefreshImages();
-            if (InRaidWealth) raidWealthView?.RefreshImages();
+            if (InRaidRoster) raidRosterView?.RefreshImages();
+            else if (InRaidWealth) raidWealthView?.RefreshImages();
             long now = Environment.TickCount64;
             if (lastCanvasTextureRefresh == 0 || now - lastCanvasTextureRefresh >= 220)
             {

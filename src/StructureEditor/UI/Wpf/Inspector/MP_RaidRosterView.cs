@@ -6,13 +6,8 @@ using UI = StructureEditor.MP_RaidWealthView;
 
 namespace StructureEditor;
 
-internal sealed class MP_RaidRosterView : WC.UserControl
+internal sealed partial class MP_RaidRosterView : WC.UserControl
 {
-    private sealed record UnitRow(string Id, string Label, string Package, string Status)
-    {
-        public override string ToString() => $"{Label}  ·  {Status}";
-    }
-
     private readonly MP_RosterProfile profile;
     private readonly Func<string, bool> confirm;
     private MP_RosterOverrides baseline, draft;
@@ -22,15 +17,16 @@ internal sealed class MP_RaidRosterView : WC.UserControl
     private readonly WC.StackPanel details = new();
     private readonly WC.TextBlock status = UI.Copy("", 13, true), count = UI.Copy("", 13, true);
     private readonly WC.Button[] sections = new WC.Button[4];
-    private readonly WC.Button save, discard, undoButton, newGroup, addUnits, removeUnits, onlyMembersButton;
+    private readonly WC.Button save, discard, undoButton, newGroup, addUnits, removeUnits;
     private readonly WC.TextBlock heading = UI.Copy("", 18);
     private MP_RosterDefaults defaults = new();
     private Catalog catalog;
     private MP_RosterSection section;
     private MP_RosterGroup group;
     private Dictionary<string, CatalogItem> assets = new();
+    private string[] catalogUnits = [];
     private Dictionary<string, string> packages = new(StringComparer.OrdinalIgnoreCase);
-    private bool rebuilding, onlyMembers, unitDetails;
+    private bool rebuilding, unitDetails;
 
     internal bool HasEdits => !draft.SameAs(baseline);
 
@@ -66,26 +62,36 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         newGroup = UI.Action("新建主力队列", AddGroup);
         WC.DockPanel.SetDock(newGroup, WC.Dock.Bottom);
         left.Children.Add(newGroup);
-        left.Children.Add(queues);
+        left.Children.Add(WithScrollRail(queues));
         Put(body, Panel(left, new W.Thickness(0, 0, 10, 0)), 0, 0);
 
         var middle = new WC.DockPanel();
-        var title = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 7) };
+        var title = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 5) };
+        count.TextTrimming = W.TextTrimming.CharacterEllipsis;
         WC.DockPanel.SetDock(count, WC.Dock.Right);
         title.Children.Add(count);
         title.Children.Add(heading);
         Top(middle, title);
-        search.ToolTip = "按名称、DefName 或模组筛选此队列的机械体";
-        Top(middle, search);
-        var memberActions = new WC.WrapPanel { Margin = new W.Thickness(0, 6, 0, 7) };
-        onlyMembersButton = UI.Action("只看已加入", () => { onlyMembers = !onlyMembers; RefreshUnits(); });
+        Top(middle, BuildBoardSummary());
+        var boardTools = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 10) };
+        var memberActions = new WC.StackPanel { Orientation = WC.Orientation.Horizontal };
         addUnits = UI.Action("加入所选", () => SetMembership(true));
         removeUnits = UI.Action("移出所选", () => SetMembership(false));
-        memberActions.Children.Add(onlyMembersButton);
         memberActions.Children.Add(addUnits);
         memberActions.Children.Add(removeUnits);
-        Top(middle, memberActions);
-        units.SelectionMode = WC.SelectionMode.Extended;
+        WC.DockPanel.SetDock(memberActions, WC.Dock.Right);
+        boardTools.Children.Add(memberActions);
+        search.ToolTip = "按名称、DefName 或模组搜索";
+        var searchHost = new WC.Grid();
+        var hint = UI.Copy("搜索机械体…", 12, true);
+        hint.Margin = new W.Thickness(8, 0, 0, 0);
+        hint.IsHitTestVisible = false;
+        search.TextChanged += (_, _) => hint.Visibility = search.Text.Length == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
+        searchHost.Children.Add(search);
+        searchHost.Children.Add(hint);
+        boardTools.Children.Add(searchHost);
+        Top(middle, boardTools);
+        ConfigureBoard();
         units.AllowDrop = true;
         units.DragOver += (_, e) => SetDragEffect(e);
         units.Drop += (_, e) => AcceptDrop(e);
@@ -102,7 +108,9 @@ internal sealed class MP_RaidRosterView : WC.UserControl
             string[] ids = SelectedIds();
             if (ids.Length > 0) W.DragDrop.DoDragDrop(units, new W.DataObject(DragFormat, ids), W.DragDropEffects.Copy);
         };
-        middle.Children.Add(units);
+        var board = WithScrollRail(units);
+        board.Children.Add(boardEmpty);
+        middle.Children.Add(board);
         Put(body, Panel(middle, new W.Thickness(0)), 0, 1);
         Put(body, Panel(UI.Scroll(details), new W.Thickness(10, 0, 0, 0)), 0, 2);
         Put(root, body, 1, 0);
@@ -144,6 +152,7 @@ internal sealed class MP_RaidRosterView : WC.UserControl
             if (rebuilding) return;
             unitDetails = units.SelectedItem != null;
             DrawDetails();
+            UpdateSelectionActions();
         };
         search.TextChanged += (_, _) => RefreshUnits();
         PreviewKeyDown += (_, e) =>
@@ -160,9 +169,14 @@ internal sealed class MP_RaidRosterView : WC.UserControl
     internal void SetCatalog(Catalog source, string modRoot, StudioPaths paths)
     {
         catalog = source;
+        portraits.SetCatalog(source);
         defaults = MP_RosterDefaults.Load(modRoot, catalog, paths);
-        assets = (catalog?.Items ?? []).Where(item => item.Kind == "Pawn" && item.Group?.EndsWith("机械体", StringComparison.Ordinal) == true)
+        assets = (catalog?.Items ?? []).Where(item => item.Kind == "Pawn")
             .DistinctBy(item => item.DefName).ToDictionary(item => item.DefName);
+        catalogUnits = assets.Values.Where(item => item.Group?.EndsWith("机械体", StringComparison.Ordinal) == true)
+            .Select(item => item.DefName).Concat(defaults.RegisteredUnits)
+            .Concat(defaults.Groups.SelectMany(item => item.Entries.Keys))
+            .Distinct().Where(assets.ContainsKey).ToArray();
         packages = (catalog?.Sources ?? []).Where(source => MP_RosterDefaults.ThirdParty(source.PackageId))
             .DistinctBy(source => source.PackageId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(source => source.PackageId.ToLowerInvariant(), source => source.Name, StringComparer.OrdinalIgnoreCase);
@@ -213,7 +227,8 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         queues.Items.Clear();
         foreach (var item in Groups(section))
         {
-            var row = new WC.ListBoxItem { Tag = item, Content = Label(item), Padding = new W.Thickness(7), AllowDrop = true };
+            var row = new WC.ListBoxItem { Tag = item, AllowDrop = true };
+            row.Content = QueueLabel(item);
             row.DragOver += (_, e) => SetDragEffect(e);
             row.Drop += (_, e) =>
             {
@@ -238,50 +253,58 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         draft.Entries.TryGetValue((group.Scope, id), out var entry) && entry.Package != null ? entry.Package :
         draft.Entries.Where(pair => pair.Key.Unit == id).Select(pair => pair.Value.Package).FirstOrDefault(package => package != null));
 
-    private bool? Membership(string id)
+    private bool? Membership(string id) => MemberState(group, id);
+
+    private bool? MemberState(MP_RosterGroup item, string id)
     {
-        string raw = draft.Get(group.Scope, id, "enabled");
+        string raw = draft.Get(item.Scope, id, "enabled");
         if (bool.TryParse(raw, out bool manual)) return manual;
-        return defaults.InheritedEnabled(group, id, UnitPackage(id), draft);
+        string package = assets.GetValueOrDefault(id)?.PackageId ??
+            (draft.Entries.TryGetValue((item.Scope, id), out var row) ? row.Package : null);
+        return defaults.InheritedEnabled(item, id, package, draft);
     }
 
-    private string UnitStatus(string id)
-    {
-        string state = Membership(id) switch { true => "加入", false => "未加入", _ => "游戏自动判定" };
-        return assets.ContainsKey(id) ? state : state + " / 素材未加载";
-    }
-
-    private string[] UnitIds() => group == null ? [] : assets.Keys.Concat(group.Entries.Keys)
+    private string[] UnitIds() => group == null ? [] : catalogUnits.Concat(group.Entries.Keys)
         .Concat(draft.Entries.Keys.Where(key => key.Scope == group.Scope).Select(key => key.Unit)).Distinct().ToArray();
 
     private void RefreshUnits()
     {
         string[] selected = SelectedIds();
         rebuilding = true;
-        units.Items.Clear();
-        if (group != null && section != MP_RosterSection.Compatibility)
+        bool editingUnits = group != null && section != MP_RosterSection.Compatibility;
+        boardRows.Clear();
+        int[] totals = new int[BoardStates.Length];
+        if (editingUnits)
         {
             string term = search.Text.Trim();
             foreach (string id in UnitIds().OrderBy(id => assets.GetValueOrDefault(id)?.Label ?? id, StringComparer.CurrentCultureIgnoreCase))
             {
-                if (onlyMembers && Membership(id) != true) continue;
                 CatalogItem asset = assets.GetValueOrDefault(id);
                 string label = asset?.Label ?? id, package = UnitPackage(id);
                 if (!label.Contains(term, StringComparison.CurrentCultureIgnoreCase) && !id.Contains(term, StringComparison.OrdinalIgnoreCase) &&
                     !(asset?.Pack ?? package ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)) continue;
-                var row = new UnitRow(id, label, package, UnitStatus(id));
-                units.Items.Add(row);
-                if (selected.Contains(id)) units.SelectedItems.Add(row);
+                int state = BoardState(Membership(id));
+                totals[state]++;
+                if (boardFilter >= 0 && state != boardFilter) continue;
+                boardRows.Add(new UnitRow(id, label, package, asset, state, draft.Get(group.Scope, id, "enabled")));
             }
-            if (units.SelectedIndex < 0 && units.Items.Count > 0) units.SelectedIndex = 0;
         }
+        var grouped = new System.Windows.Data.ListCollectionView(boardRows.OrderBy(row => row.State).ToList());
+        grouped.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(UnitRow.Lane)));
+        units.ItemsSource = grouped;
+        foreach (UnitRow row in units.Items)
+            if (selected.Contains(row.Id)) units.SelectedItems.Add(row);
+        if (units.SelectedIndex < 0 && units.Items.Count > 0) units.SelectedIndex = 0;
         rebuilding = false;
         heading.Text = group == null ? "未读取到战术队列" : Label(group);
-        count.Text = group == null || section == MP_RosterSection.Compatibility ? "" : $"{UnitIds().Count(id => Membership(id) == true)} 台明确加入";
-        UI.PaintChoice(onlyMembersButton, onlyMembers);
-        bool editingUnits = group != null && section != MP_RosterSection.Compatibility;
-        units.Visibility = search.Visibility = addUnits.Visibility = removeUnits.Visibility = onlyMembersButton.Visibility =
+        units.Visibility = search.Visibility = addUnits.Visibility = removeUnits.Visibility = boardSummary.Visibility =
             editingUnits ? W.Visibility.Visible : W.Visibility.Collapsed;
+        boardEmpty.Text = editingUnits ? "这个视图里没有机械体" : "";
+        boardEmpty.Visibility = editingUnits && boardRows.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
+        UpdateBoardSummary(totals, editingUnits);
+        UpdateSelectionActions();
+        RefreshBoardWeights();
+        RefreshImages();
         DrawDetails();
         UpdateStatus();
     }
@@ -289,6 +312,8 @@ internal sealed class MP_RaidRosterView : WC.UserControl
     private void DrawDetails()
     {
         details.Children.Clear();
+        inspectorPortrait = null;
+        inspectorAsset = null;
         if (group == null) return;
         void Header(string label)
         {
@@ -317,8 +342,7 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         details.Children.Add(modes);
         if (unitDetails && units.SelectedItem is UnitRow unit)
         {
-            Header(unit.Label);
-            details.Children.Add(UI.Copy(unit.Id, 12, true));
+            details.Children.Add(InspectUnit(unit));
             Choice(group.Scope, unit.Id, "enabled", "参与授权", defaults.InheritedEnabled(group, unit.Id, unit.Package, draft)?.ToString() ?? "游戏自动判定",
                 ["True", "False"], unit.Package, RefreshUnits);
             void Value(string key, string label) => EditField(group.Scope, unit.Id, key, label, defaults.MemberDefault(group, unit.Id, key), unit.Package);
@@ -339,7 +363,6 @@ internal sealed class MP_RaidRosterView : WC.UserControl
             }
             return;
         }
-        Header("队列参数");
         if (section == MP_RosterSection.Ordinary)
         {
             EditField("Strategy", group.Id, "weight", "战术权重", Default("weight", "1"));
@@ -372,11 +395,13 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         box.ToolTip = "发布默认 · " + inherited;
         box.TextChanged += (_, _) => Change(() => draft.Set(scope, id, field, box.Text == inherited ? null : box.Text.Trim(), package));
         var row = Field(label, box);
-        row.Children.Add(UI.Action("继承", () =>
+        var inherit = UI.Action("继承", () =>
         {
             box.Text = inherited ?? "";
             Change(() => draft.Set(scope, id, field, null));
-        }));
+        });
+        WC.DockPanel.SetDock(inherit, WC.Dock.Right);
+        row.Children.Insert(0, inherit);
     }
 
     private void Choice(string scope, string id, string key, string label, string inherited, string[] values,
@@ -418,8 +443,7 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         var title = UI.Copy(label, 12, true);
         title.Margin = new W.Thickness(0, 6, 0, 3);
         details.Children.Add(title);
-        var row = new WC.DockPanel { LastChildFill = false, Margin = new W.Thickness(0, 0, 0, 1) };
-        field.Width = 110;
+        var row = new WC.DockPanel { Margin = new W.Thickness(0, 0, 0, 2) };
         row.Children.Add(field);
         details.Children.Add(row);
         return row;
@@ -468,7 +492,12 @@ internal sealed class MP_RaidRosterView : WC.UserControl
         update();
         if (!previous.SameAs(draft)) undo.Push(previous);
         if (refresh != null) refresh();
-        else UpdateStatus();
+        else
+        {
+            RefreshBoardWeights();
+            RefreshQueueLabels();
+            UpdateStatus();
+        }
     }
 
     private void Undo()
@@ -555,11 +584,17 @@ internal sealed class MP_RaidRosterView : WC.UserControl
             case Keys.Escape when typing: FocusSelection(); return true;
         }
         if (typing) return false;
-        if (key is Keys.Left or Keys.A) { queues.Focus(); return true; }
-        if (key is Keys.Right or Keys.D) { FocusSelection(); return true; }
-        if (key is not (Keys.W or Keys.Up or Keys.S or Keys.Down)) return false;
-        WC.ListBox target = queues.IsKeyboardFocusWithin || units.Items.Count == 0 ? queues : units;
-        int next = UI.StepIndex(target.SelectedIndex, key is Keys.W or Keys.Up ? -1 : 1, target.Items.Count);
+        bool inQueue = queues.IsKeyboardFocusWithin || units.Items.Count == 0;
+        if (inQueue && key is Keys.Right or Keys.D) { FocusSelection(); return true; }
+        if (inQueue && key is Keys.Left or Keys.A) return false;
+        if (key is not (Keys.A or Keys.Left or Keys.W or Keys.Up or Keys.D or Keys.Right or Keys.S or Keys.Down)) return false;
+        WC.ListBox target = inQueue ? queues : units;
+        bool vertical = key is Keys.W or Keys.Up or Keys.S or Keys.Down;
+        int stride = vertical && !inQueue ? Math.Max(1, (int)(units.ActualWidth / (CardWidth + CardGap))) : 1;
+        int direction = key is Keys.W or Keys.Up or Keys.A or Keys.Left ? -1 : 1;
+        if (!inQueue && !vertical && direction < 0 && target.SelectedIndex == 0)
+        { queues.Focus(); return true; }
+        int next = UI.StepIndex(target.SelectedIndex, stride * direction, target.Items.Count);
         if (next >= 0)
         {
             target.SelectedIndex = next;

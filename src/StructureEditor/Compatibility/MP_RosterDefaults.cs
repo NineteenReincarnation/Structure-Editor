@@ -33,6 +33,7 @@ internal sealed class MP_RosterDefaults
     private bool autoCompatibility = true;
     private bool hasCompatibilityRules;
     internal bool Loaded { get; private set; }
+    internal IEnumerable<string> RegisteredUnits => registrations.Keys;
 
     internal static MP_RosterDefaults Load(string root, Catalog catalog, StudioPaths paths)
     {

@@ -88,6 +88,10 @@ internal static class StudioRaidWealthChecks
             <SettingsBlock><ModSettings><MP_UnitRosters><overrides>
               <li><scope>Ordinary:MP_DropMixed</scope><unit>MP_FleshScyther</unit><package>Anno.MechProtocol</package>
                 <values><keys><li>weight</li><li>enabled</li></keys><values><li>0.5</li><li>False</li></values></values></li>
+              <li><scope>Ordinary:MP_DropMixed</scope><unit>FixtureMemberA</unit>
+                <values><keys><li>enabled</li></keys><values><li>True</li></values></values></li>
+              <li><scope>Ordinary:MP_DropMixed</scope><unit>FixtureMemberB</unit>
+                <values><keys><li>enabled</li></keys><values><li>True</li></values></values></li>
               <li><scope>Cocoon</scope><unit>MissingPawn</unit><package>mod.absent</package>
                 <values><keys><li>family</li></keys><values><li>Custom</li></values></values></li>
             </overrides></MP_UnitRosters><Unrelated>True</Unrelated></ModSettings></SettingsBlock>
@@ -98,7 +102,25 @@ internal static class StudioRaidWealthChecks
         Need(prior.Get("Ordinary:MP_DropMixed", "MP_FleshMilitor", "weight") == "0.5" &&
             prior.Entries[("Cocoon", "MissingPawn")].Package == "mod.absent",
             "Desktop rosters must migrate exact legacy scalars, aliases and missing packages.");
-        var view = new MP_RaidRosterView(profile, null, null, new StudioPaths(), _ => true);
+        using var catalog = new Catalog();
+        catalog.Items.Add(new CatalogItem { Kind = "Pawn", DefName = "FixtureAutomatic", Group = "作业机械体", PackageId = "test.automatic" });
+        var view = new MP_RaidRosterView(profile, catalog, null, new StudioPaths(), _ => true);
+        var area = new W.Size(920, 595);
+        view.Measure(area);
+        view.Arrange(new W.Rect(area));
+        view.UpdateLayout();
+        var board = Descendants(view).OfType<WC.ListBox>().Single(list => list.SelectionMode == WC.SelectionMode.Extended);
+        var groups = board.Items.Groups.Cast<System.Windows.Data.CollectionViewGroup>().ToArray();
+        Need(groups.Select(item => item.Name).SequenceEqual(new[] { "已授权", "游戏判定", "未授权" }) &&
+            groups.Select(item => item.ItemCount).SequenceEqual(new[] { 2, 1, 1 }),
+            "The roster board must organize different authorization states in separate visual lanes.");
+        var tiles = VisualDescendants(board).OfType<WC.ListBoxItem>().Take(2).ToArray();
+        Need(tiles.Length == 2 && tiles[0].TranslatePoint(new W.Point(), board).X < tiles[1].TranslatePoint(new W.Point(), board).X &&
+            tiles[0].TranslatePoint(new W.Point(), board).Y == tiles[1].TranslatePoint(new W.Point(), board).Y,
+            "The first authorized members must share a card row in the desktop layout.");
+        Descendants(view).OfType<WC.Button>().Single(button => Equals(button.Content, "未授权 1"))
+            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
+        Need(board.Items.Count == 1 && !view.HasEdits, "Filtering the board must not change roster data.");
         Descendants(view).OfType<WC.Button>().Single(button => Equals(button.Content, "单位参数"))
             .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
         var boxes = Descendants(view).OfType<WC.TextBox>().ToArray();
@@ -116,6 +138,16 @@ internal static class StudioRaidWealthChecks
         catch (IOException) { }
         profile.Save(new StructureEditor.Compatibility.MP_RosterOverrides(), current);
         Need(profile.Load().Entries.Count == 0, "An empty standalone roster must override legacy customizations.");
+    }
+
+    private static IEnumerable<W.DependencyObject> VisualDescendants(W.DependencyObject root)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var descendant in VisualDescendants(child)) yield return descendant;
+        }
     }
 
     private static void CheckView()
