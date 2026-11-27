@@ -189,7 +189,7 @@ public partial class MainForm
             MP_history.Restore(session.Undo, session.Redo);
             canvas.Document = document; canvas.ClearSelection(); canvas.RestoreMirrorAxis(session.MirrorAxis);
             if (!SurfaceStroke.IsDragTool(canvas.Tool) && canvas.Tool != CanvasTool.Fill &&
-                (canvas.Tool != CanvasTool.Place || !StructureDocument.IsSurface(canvas.Brush?.Kind)))
+                (canvas.Tool != CanvasTool.Place || canvas.Brush?.SupportsGridBrush != true))
                 canvas.Tool = CanvasTool.Select;
             RefreshMetadata(); ShowSelection();
             if (session.ViewScale > 0) canvas.RestoreView(session.ViewOrigin, session.ViewScale); else canvas.CenterView();

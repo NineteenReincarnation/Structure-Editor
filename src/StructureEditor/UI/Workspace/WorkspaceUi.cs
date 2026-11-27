@@ -234,7 +234,7 @@ public partial class MainForm
         layerBar.Controls.Add(MP_layerVisibilityBar, 3, 0);
         var brushBar = new ToolStrip { Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, CanOverflow = false,
             BackColor = layerBar.BackColor, Margin = Padding.Empty, Padding = new(0, 3, 0, 3) };
-        var brushes = new ToolStripDropDownButton("笔刷") { ForeColor = text, ToolTipText = "地板与屋顶笔刷" };
+        var brushes = new ToolStripDropDownButton("笔刷") { ForeColor = text, ToolTipText = "地板、屋顶与单格墙笔刷" };
         PopulateSurfaceBrushes(brushes);
         CanvasTool? displayedBrushIcon = null;
         void UpdateBrushButton()

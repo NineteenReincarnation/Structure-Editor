@@ -59,6 +59,7 @@ internal static class RuntimeCatalog
                 item.ProximityTriggerRadius ??= previous?.ProximityTriggerRadius;
                 item.DormantWakeRadius ??= previous?.DormantWakeRadius;
                 item.IsAirtight |= previous?.IsAirtight == true;
+                item.IsWall |= previous?.IsWall == true;
                 if (item.ShieldRadii == null || item.ShieldRadii.Count == 0)
                     item.ShieldRadii = previous?.ShieldRadii != null ? new(previous.ShieldRadii) : new();
                 item.Label??=item.DefName;item.CompClasses??=new();item.MaterialCategories??=new();item.LinkFlags??=new();

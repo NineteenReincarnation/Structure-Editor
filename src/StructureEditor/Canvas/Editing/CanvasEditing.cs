@@ -264,30 +264,42 @@ public partial class StructureCanvas : Control
             if (SetSurface(cell, SurfaceCells, Brush)) MarkSurfaceChanged(Brush.Kind, new(cell, new Size(1, 1)));
             return;
         }
-        var item = new PlacedItem { Kind = Brush.Kind, DefName = Brush.DefName, Stuff = BrushStuff, Rotation = BrushRotation, X = cell.X, Z = cell.Y, StartDormant = Brush.CanBeDormant ? BrushDormant : null };
+        if (IsWallBrush)
+        {
+            if (!PaintWallAt(cell)) Hint?.Invoke("该格已占用。");
+            return;
+        }
+        var item = CreateBrushPlacement(cell);
         if (!CanPlace(item)) { Hint?.Invoke(item.Kind == "Marker" ? "此锚点名称已存在。" : "占地重叠，未放置。"); return; }
         var replaced = index.ReplacedBuildings(new[] { item });
         if (replaced.Count == 1)
         {
             var existing = replaced.Single();
-            if (existing.X == item.X && existing.Z == item.Z && existing.Rotation == item.Rotation && existing.Stuff == item.Stuff
-                && existing.StartDormant == item.StartDormant && existing.Modifiers.SequenceEqual(item.Modifiers)) return;
+            if (SamePlacement(existing, item)) return;
         }
         foreach (var oldBuilding in replaced) RemoveItem(oldBuilding);
         AddItem(item);
     }
+    private PlacedItem CreateBrushPlacement(Point cell) => new()
+    {
+        Kind = Brush.Kind, DefName = Brush.DefName, Stuff = BrushStuff, Rotation = BrushRotation,
+        X = cell.X, Z = cell.Y, StartDormant = Brush.CanBeDormant ? BrushDormant : null
+    };
+    private static bool SamePlacement(PlacedItem existing, PlacedItem item) =>
+        existing.X == item.X && existing.Z == item.Z && existing.Rotation == item.Rotation && existing.Stuff == item.Stuff
+        && existing.StartDormant == item.StartDormant && existing.Modifiers.SequenceEqual(item.Modifiers);
     private void PaintLine(Point from, Point to)
     {
         foreach (Point cell in SurfaceStroke.WalkLine(from, to)) PaintStrokePoint(cell);
     }
     public void PaintRectangle(Rectangle cells)
     {
-        if (!StructureDocument.IsSurface(Brush?.Kind) && Tool != CanvasTool.Erase) { Hint?.Invoke("矩形铺设用于地板和屋顶。"); return; }
+        if (Brush?.SupportsGridBrush != true && Tool != CanvasTool.Erase) { Hint?.Invoke("矩形笔刷用于单格墙、地板和屋顶。"); return; }
         if (cells.IsEmpty || cells.Width <= 0 || cells.Height <= 0) return;
         if (Tool != CanvasTool.Erase)
         {
             CanvasTool tool = Tool == CanvasTool.RectangleOutline ? Tool : CanvasTool.Rectangle;
-            ApplySurfaceStroke(surfaceMirror.Expand(SurfaceStroke.Build(tool, cells.Location, new(cells.Right - 1, cells.Bottom - 1))));
+            ApplyGridStroke(surfaceMirror.Expand(SurfaceStroke.Build(tool, cells.Location, new(cells.Right - 1, cells.Bottom - 1))));
             EndGesture();
             return;
         }
@@ -334,9 +346,9 @@ public partial class StructureCanvas : Control
             }
             return;
         }
-        bool shapeBrush = CanPaintSurface && SurfaceStroke.IsDragTool(Tool);
-        bool surfaceBrush = shapeBrush || CanPaintSurface && (Tool is CanvasTool.Place or CanvasTool.Fill);
-        if (!surfaceBrush && e.Clicks >= 2 && InputModifiers == Keys.None && PickBrushAt(lastGrid)) return;
+        bool shapeBrush = CanUseGridBrush && SurfaceStroke.IsDragTool(Tool);
+        bool gridBrush = shapeBrush || CanUseGridBrush && (Tool is CanvasTool.Place or CanvasTool.Fill);
+        if (!gridBrush && e.Clicks >= 2 && InputModifiers == Keys.None && PickBrushAt(lastGrid)) return;
         bool shift = (InputModifiers & Keys.Shift) != 0, ctrl = (InputModifiers & Keys.Control) != 0;
         if (shift || ctrl && !shapeBrush || Tool == CanvasTool.Select)
         {
@@ -353,7 +365,7 @@ public partial class StructureCanvas : Control
         }
         else if (SurfaceStroke.IsDragTool(Tool))
         {
-            if (!CanPaintSurface) { Hint?.Invoke("先选择可见的地板或屋顶素材，再拖出形状。"); return; }
+            if (!CanUseGridBrush) { Hint?.Invoke("先选择可见的单格墙、地板或屋顶，再拖出形状。"); return; }
             rectangle = true; Capture = true;
         }
         else if (Tool == CanvasTool.Fill)
@@ -406,7 +418,7 @@ public partial class StructureCanvas : Control
         }
         if (e.Button == MouseButtons.Left && rectangle)
         {
-            ApplySurfaceStroke(GetDragStroke(Grid(e.Location)));
+            ApplyGridStroke(GetDragStroke(Grid(e.Location)));
             if (transaction) MP_UiSound.Play(MP_UiSound.Cue.Place);
         }
         EndGesture();

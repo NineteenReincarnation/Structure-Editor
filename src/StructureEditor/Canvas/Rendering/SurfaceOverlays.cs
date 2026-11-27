@@ -10,15 +10,8 @@ public partial class StructureCanvas
     private void DrawSurfaceStrokePreview(Graphics graphics, SurfaceStroke stroke, RectangleF viewport)
     {
         Color accent = stroke.CellCount >= 0 ? Color.FromArgb(144, 229, 189) : Color.FromArgb(238, 143, 133);
-        using var fill = new SolidBrush(Color.FromArgb(105, accent));
         using var guide = new Pen(accent) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
-        if (stroke.Alternating)
-        {
-            Point low = Grid(new((int)Math.Floor(viewport.Left), (int)Math.Ceiling(viewport.Bottom)));
-            Point high = Grid(new((int)Math.Ceiling(viewport.Right), (int)Math.Floor(viewport.Top)));
-            FillSurfaceStrips(graphics, stroke.CheckedStrips(Between(low, high)), viewport, fill);
-        }
-        else FillSurfaceStrips(graphics, stroke.Strips, viewport, fill);
+        DrawGridStrokeCells(graphics, stroke, viewport, Color.FromArgb(105, accent));
         RectangleF bounds = ScreenRect(stroke.Bounds);
         graphics.DrawRectangle(guide, bounds.X, bounds.Y, bounds.Width, bounds.Height);
         foreach (Rectangle frame in stroke.MirrorFrames)
@@ -35,6 +28,42 @@ public partial class StructureCanvas
         string label = stroke.CellCount < 0 ? "超出单次铺设范围" : $"{stroke.Bounds.Width} × {stroke.Bounds.Height}   {stroke.CellCount:N0} 格";
         TextRenderer.DrawText(graphics, label, Font, SurfaceLabelLocation(bounds), accent, MP_StudioTheme.Canvas,
             TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+    }
+
+    private void DrawGridStrokeCells(Graphics graphics, SurfaceStroke stroke, RectangleF viewport, Color color)
+    {
+        Point low = Grid(new((int)Math.Floor(viewport.Left), (int)Math.Ceiling(viewport.Bottom)));
+        Point high = Grid(new((int)Math.Ceiling(viewport.Right), (int)Math.Floor(viewport.Top)));
+        Rectangle clip = Between(low, high);
+        var strips = stroke.Alternating ? stroke.CheckedStrips(clip) : stroke.Strips;
+        using var fill = new SolidBrush(color);
+        if (!IsWallBrush)
+        {
+            FillSurfaceStrips(graphics, strips, viewport, fill);
+            return;
+        }
+        using var blockedFill = new SolidBrush(Color.FromArgb(130, 238, 143, 133));
+        FillSurfaceStrips(graphics, WallPreviewRuns(strips, clip, canPaint: true), viewport, fill);
+        FillSurfaceStrips(graphics, WallPreviewRuns(strips, clip, canPaint: false), viewport, blockedFill);
+    }
+
+    private IEnumerable<Rectangle> WallPreviewRuns(IEnumerable<Rectangle> strips, Rectangle clip, bool canPaint)
+    {
+        foreach (Rectangle strip in strips)
+        {
+            Rectangle visible = Rectangle.Intersect(strip, clip);
+            for (int y = visible.Top; y < visible.Bottom; y++)
+            {
+                int start = visible.Left;
+                for (int x = start; x < visible.Right; x++)
+                {
+                    if (CanPaintWallCell(new(x, y), out _) == canPaint) continue;
+                    if (start < x) yield return new(start, y, x - start, 1);
+                    start = x + 1;
+                }
+                if (start < visible.Right) yield return new(start, y, visible.Right - start, 1);
+            }
+        }
     }
 
     private Point SurfaceLabelLocation(RectangleF bounds) =>
@@ -59,7 +88,7 @@ public partial class StructureCanvas
             axis = MirrorAxisAt(lastMouse);
             if (mode == SurfaceMirrorMode.Off) mode = SurfaceMirrorMode.FourWay;
         }
-        else if (mode == SurfaceMirrorMode.Off || !CanPaintSurface ||
+        else if (mode == SurfaceMirrorMode.Off || !CanUseGridBrush ||
             (Tool is not (CanvasTool.Place or CanvasTool.Fill) && !SurfaceStroke.IsDragTool(Tool))) return;
 
         PointF cross = Screen(axis.X * .5f, axis.Y * .5f);

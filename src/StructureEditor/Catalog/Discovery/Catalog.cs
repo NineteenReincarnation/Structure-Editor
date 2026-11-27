@@ -35,6 +35,9 @@ public class CatalogItem
     public List<string> LinkFlags { get; set; } = new();
     public bool CanBeDormant { get; set; }
     public bool IsAirtight { get; set; }
+    public bool IsWall { get; set; }
+    internal bool SupportsGridBrush => StructureDocument.IsSurface(Kind)
+        || Kind == "Building" && IsWall && Width == 1 && Height == 1;
     public float? TurretExplosionRadius { get; set; }
     public float? ProximityTriggerRadius { get; set; }
     public float? DormantWakeRadius { get; set; }
@@ -352,6 +355,7 @@ public class Catalog : IDisposable
         item.Rotatable = (bool?)def.Element("rotatable") ?? true;
         item.CanBeDormant = SupportsDormancy(def);
         item.IsAirtight = (bool?)def.Element("building")?.Element("isAirtight") == true;
+        item.IsWall = (bool?)def.Element("building")?.Element("isWall") == true;
         item.MaterialCategories = def.Element("stuffCategories")?.Elements("li").Select(e => e.Value).ToList() ?? new();
         string gun = (string)def.Element("building")?.Element("turretGunDef");
         item.Group = CatalogGrouping.Building(def);

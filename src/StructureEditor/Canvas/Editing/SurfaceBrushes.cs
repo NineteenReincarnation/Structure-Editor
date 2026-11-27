@@ -7,7 +7,8 @@ public partial class StructureCanvas
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal bool RoundSurfaceBrush { get; set; }
     private Dictionary<Point, PlacedItem> SurfaceCells => Brush?.Kind == "Roof" ? index.Roofs : index.Terrain;
-    private bool CanPaintSurface => !HasStamp && StructureDocument.IsSurface(Brush?.Kind) && VisibleLayers.Contains(Brush.Kind);
+    private bool CanUseGridBrush => !HasStamp && Brush?.SupportsGridBrush == true && VisibleLayers.Contains(Brush.Kind);
+    private bool IsWallBrush => Brush?.Kind == "Building" && Brush.SupportsGridBrush;
     private SurfaceStroke dragStroke;
     private Point dragStrokeEnd;
     private bool dragFromCenter;
@@ -85,15 +86,15 @@ public partial class StructureCanvas
 
     private void PaintStrokePoint(Point point)
     {
-        if (erasing || Tool != CanvasTool.Place || !CanPaintSurface)
+        if (erasing || Tool != CanvasTool.Place || !CanUseGridBrush)
         { PaintAt(point); return; }
-        PaintSurfaceTip(point);
+        PaintGridTip(point);
         if (MirrorMode != SurfaceMirrorMode.Off)
             foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
-                PaintSurfaceTip(surfaceMirror.Reflect(point, reflection));
+                PaintGridTip(surfaceMirror.Reflect(point, reflection));
     }
 
-    private void PaintSurfaceTip(Point center)
+    private void PaintGridTip(Point center)
     {
         if (SurfaceBrushSize == 1) { PaintAt(center); return; }
         foreach (Rectangle row in SurfaceStroke.TipRows(center, SurfaceBrushSize, RoundSurfaceBrush))
@@ -126,10 +127,39 @@ public partial class StructureCanvas
         return true;
     }
 
-    private void ApplySurfaceStroke(SurfaceStroke stroke)
+    private bool CanPaintWallCell(Point cell, out PlacedItem existing)
     {
-        if (!CanPaintSurface) return;
+        if (!index.Solid.TryGetValue(cell, out existing)) return true;
+        return existing.Kind == "Building" && existing.DefName == Brush.DefName;
+    }
+
+    private bool PaintWallAt(Point cell)
+    {
+        if (!CanPaintWallCell(cell, out var existing)) return false;
+        var item = CreateBrushPlacement(cell);
+        if (existing != null)
+        {
+            if (SamePlacement(existing, item)) return true;
+            RemoveItem(existing);
+        }
+        AddItem(item);
+        return true;
+    }
+
+    private void ApplyGridStroke(SurfaceStroke stroke)
+    {
+        if (!CanUseGridBrush) return;
         if (stroke.CellCount < 0) { Hint?.Invoke("笔刷范围过大，请分区域绘制。"); return; }
+        if (IsWallBrush)
+        {
+            int blocked = 0;
+            foreach (Rectangle strip in stroke.Alternating ? stroke.CheckedStrips(surfaceMirror.PaintBounds(stroke)) : stroke.Strips)
+                for (int y = strip.Top; y < strip.Bottom; y++)
+                    for (int x = strip.Left; x < strip.Right; x++)
+                        if (!PaintWallAt(new(x, y))) blocked++;
+            if (blocked != 0) Hint?.Invoke($"已跳过 {blocked:N0} 个占用格。");
+            return;
+        }
         var cells = SurfaceCells;
         if (stroke.Alternating)
         {
@@ -155,9 +185,11 @@ public partial class StructureCanvas
 
     internal void FillSurface(Point start)
     {
-        if (!CanPaintSurface) { Hint?.Invoke("先选择地板或屋顶素材，再使用填充。"); return; }
-        var cells = SurfaceCells;
+        if (!CanUseGridBrush) { Hint?.Invoke("先选择可见的单格墙、地板或屋顶，再使用填充。"); return; }
+        bool wall = IsWallBrush;
+        var cells = wall ? index.Solid : SurfaceCells;
         string previous = cells.GetValueOrDefault(start)?.DefName;
+        if (wall && previous != null) { Hint?.Invoke("画墙填充时，请点选封闭区域内的空格。"); return; }
         if (previous == Brush.DefName) return;
         Rectangle bounds = previous == null ? BoundsFor(Document.Items) : Rectangle.Empty;
         if (previous == null && !bounds.Contains(start)) return;
@@ -195,10 +227,17 @@ public partial class StructureCanvas
                 pending.Add(reflected);
             }
         }
-        foreach (Point cell in pending) SetSurface(cell, cells, Brush);
-        MarkSurfaceChanged(Brush.Kind, original);
-        foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
-            MarkSurfaceChanged(Brush.Kind, surfaceMirror.Reflect(original, reflection));
+        if (wall)
+        {
+            foreach (Point cell in pending) PaintWallAt(cell);
+        }
+        else
+        {
+            foreach (Point cell in pending) SetSurface(cell, cells, Brush);
+            MarkSurfaceChanged(Brush.Kind, original);
+            foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
+                MarkSurfaceChanged(Brush.Kind, surfaceMirror.Reflect(original, reflection));
+        }
         EndGesture();
     }
 }

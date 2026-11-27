@@ -66,7 +66,64 @@ internal static class StudioOrbitalLayerChecks
 
         CheckShapeTools(catalog, floor);
         CheckMirroredStrokes(catalog, floor);
+        CheckWallBrush(catalog);
         CheckZoomCaches(catalog, floor);
+    }
+
+    private static void CheckWallBrush(Catalog catalog)
+    {
+        var wall = new CatalogItem { Kind = "Building", DefName = "Wall", IsWall = true, MaterialCategories = ["Metallic"] };
+        catalog.Items.AddRange([
+            wall,
+            new() { Kind = "Building", DefName = "Door" },
+            new() { Kind = "Building", DefName = "Core", Width = 3, Height = 3 }
+        ]);
+        var layout = new StructureDocument
+        {
+            Items = [
+                new() { DefName = "Door", X = 2, Z = 1 },
+                new() { DefName = "Core", X = -4, Z = 1 },
+                new() { Kind = "Terrain", DefName = "Deck", X = 1, Z = 1 }
+            ]
+        };
+        using var canvas = new BrushCheckCanvas { Catalog = catalog, Document = layout, Size = new(600, 460), ShowGrid = false };
+        canvas.RestoreView(new(300, 230), 25);
+        canvas.RestoreMirrorAxis(Point.Empty);
+        canvas.SetMirrorMode(SurfaceMirrorMode.LeftRight);
+        canvas.Brush = wall;
+        canvas.BrushStuff = "Steel";
+        canvas.Tool = CanvasTool.Line;
+        var history = new MP_DocumentHistory();
+        canvas.BeforeChange += () => history.Snapshot(canvas.Document);
+        canvas.Drag(new(1, 1), new(4, 1), finish: false);
+        using var preview = new Bitmap(canvas.Width, canvas.Height);
+        canvas.Render(preview);
+        Point doorPixel = canvas.ClientFromCell(new(2, 1));
+        Point wallPixel = canvas.ClientFromCell(new(3, 1));
+        Color blocked = preview.GetPixel(doorPixel.X, doorPixel.Y);
+        Color free = preview.GetPixel(wallPixel.X, wallPixel.Y);
+        if (blocked.R <= blocked.G || free.G <= free.R || canvas.Document.Items.Count != 3)
+            throw new InvalidOperationException("Wall brush preview must distinguish blocked and free cells before painting.");
+        canvas.FinishDrag(new(4, 1));
+        var placed = layout.Items.Where(item => item.DefName == "Wall").ToArray();
+        if (!placed.Select(item => item.X).ToHashSet().SetEquals(new[] { -2, -1, 1, 3, 4 }) ||
+            placed.Any(item => item.Z != 1 || item.Stuff != "Steel") ||
+            layout.Items.Count != 8 || history.UndoCount != 1)
+            throw new InvalidOperationException("Mirrored wall brush must preserve the material, floor and occupied cells in one edit.");
+        canvas.Document = history.Undo(canvas.Document);
+        if (canvas.Document.Items.Count != 3)
+            throw new InvalidOperationException("Undo did not restore the entire wall stroke.");
+
+        canvas.Document = new StructureDocument();
+        canvas.SetMirrorMode(SurfaceMirrorMode.Off);
+        canvas.Tool = CanvasTool.RectangleOutline;
+        canvas.Drag(new(-2, -2), new(2, 2), finish: true);
+        if (canvas.Document.Items.Count != 16)
+            throw new InvalidOperationException("The empty rectangle brush must place walls only on its outline.");
+        canvas.Tool = CanvasTool.Fill;
+        canvas.FillSurface(Point.Empty);
+        if (canvas.Document.Items.Count != 25)
+            throw new InvalidOperationException("The wall fill brush must stay inside the closed outline.");
     }
 
     private static void CheckMirroredStrokes(Catalog catalog, CatalogItem floor)

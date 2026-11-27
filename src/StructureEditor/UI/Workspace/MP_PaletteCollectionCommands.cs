@@ -148,13 +148,13 @@ public partial class MainForm
         if (item == null) return;
         RememberAsset(item);
         MP_assetView?.MarkSelected(item);
-        bool keepSurfaceTool = (SurfaceStroke.IsDragTool(canvas.Tool) || canvas.Tool == CanvasTool.Fill)
-            && StructureDocument.IsSurface(item.Kind);
+        bool keepBrushTool = (SurfaceStroke.IsDragTool(canvas.Tool) || canvas.Tool == CanvasTool.Fill)
+            && item.SupportsGridBrush;
         if (item.Kind == "Roof") SelectCanvasLayer("Roof");
         else if (canvas.EditLayer is "Roof" or "Marker") SelectCanvasLayer(null);
         canvas.Brush = item;
         canvas.BrushRotation = item.Kind == "Pawn" ? 2 : 0;
-        canvas.Tool = keepSurfaceTool ? canvas.Tool : CanvasTool.Place;
+        canvas.Tool = keepBrushTool ? canvas.Tool : CanvasTool.Place;
         canvas.ClearSelection();
         ShowItem(item, null);
         canvas.Invalidate();

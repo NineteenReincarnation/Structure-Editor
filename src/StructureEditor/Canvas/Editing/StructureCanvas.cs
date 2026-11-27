@@ -138,19 +138,23 @@ public partial class StructureCanvas
                     new Point((int)Math.Clamp(box.Left, 0, Math.Max(0, Width - 200)), (int)Math.Clamp(box.Top - Font.Height - 5, 0, Math.Max(0, Height - Font.Height))),
                     valid ? Color.LightGreen : Color.Salmon, Color.FromArgb(29, 34, 37));
             }
-            else if (StructureDocument.IsSurface(Brush?.Kind) && VisibleLayers.Contains(Brush.Kind))
+            else if (CanUseGridBrush)
             {
-                using var brushPreview = new SolidBrush(Color.FromArgb(65, MP_StudioTheme.Text));
-                if (MirrorMode != SurfaceMirrorMode.Off)
+                var tint = Color.FromArgb(65, MP_StudioTheme.Text);
+                if (MirrorMode != SurfaceMirrorMode.Off || IsWallBrush)
                 {
                     int size = Tool is CanvasTool.Place or CanvasTool.Line ? SurfaceBrushSize : 1;
                     var tip = surfaceMirror.Expand(SurfaceStroke.Build(CanvasTool.Place, p, p, size, RoundSurfaceBrush));
-                    FillSurfaceStrips(g, tip.Strips, e.ClipRectangle, brushPreview);
+                    DrawGridStrokeCells(g, tip, e.ClipRectangle, tint);
                 }
-                else if (Tool is CanvasTool.Place or CanvasTool.Line)
-                    foreach (Rectangle row in SurfaceStroke.TipRows(p, SurfaceBrushSize, RoundSurfaceBrush))
-                        g.FillRectangle(brushPreview, ScreenRect(row));
-                else g.FillRectangle(brushPreview, ScreenRect(new(p.X, p.Y, 1, 1)));
+                else
+                {
+                    using var brushPreview = new SolidBrush(tint);
+                    if (Tool is CanvasTool.Place or CanvasTool.Line)
+                        foreach (Rectangle row in SurfaceStroke.TipRows(p, SurfaceBrushSize, RoundSurfaceBrush))
+                            g.FillRectangle(brushPreview, ScreenRect(row));
+                    else g.FillRectangle(brushPreview, ScreenRect(new(p.X, p.Y, 1, 1)));
+                }
             }
             else if (Tool == CanvasTool.Place && Brush != null && VisibleLayers.Contains(Brush.Kind))
             {
