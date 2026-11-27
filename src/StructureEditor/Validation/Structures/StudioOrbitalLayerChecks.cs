@@ -65,7 +65,81 @@ internal static class StudioOrbitalLayerChecks
             throw new InvalidOperationException("Fill escaped the boundary or left gaps.");
 
         CheckShapeTools(catalog, floor);
+        CheckMirroredStrokes(catalog, floor);
         CheckZoomCaches(catalog, floor);
+    }
+
+    private static void CheckMirroredStrokes(Catalog catalog, CatalogItem floor)
+    {
+        foreach (CanvasTool tool in new[] { CanvasTool.Rectangle, CanvasTool.EllipseOutline, CanvasTool.Checkerboard })
+            foreach (SurfaceMirrorMode mode in new[] { SurfaceMirrorMode.LeftRight, SurfaceMirrorMode.UpDown, SurfaceMirrorMode.FourWay })
+            {
+                var mirror = new SurfaceMirror(mode, new(1, -2));
+                var original = SurfaceStroke.Build(tool, new(-3, -3), new(4, 1));
+                var source = Cells(original);
+                var expected = source.Concat(mirror.Reflections().SelectMany(reflection =>
+                    source.Select(cell => mirror.Reflect(cell, reflection)))).ToHashSet();
+                var expanded = mirror.Expand(original);
+                var actual = Cells(expanded);
+                if (actual.Length != expanded.CellCount || actual.Length != expected.Count || !expected.SetEquals(actual))
+                    throw new InvalidOperationException("Mirror geometry did not preserve every cell exactly once.");
+            }
+
+        var layout = new StructureDocument();
+        layout.Items.AddRange([
+            new() { Kind = "Terrain", DefName = "Deck", X = -11, Z = -8 },
+            new() { Kind = "Terrain", DefName = "Deck", X = 12, Z = 8 },
+            new() { Kind = "Terrain", DefName = "Deck", X = 5, Z = 4 }
+        ]);
+        using var canvas = new BrushCheckCanvas { Catalog = catalog, Document = layout, Size = new(700, 500), ShowGrid = false };
+        canvas.RestoreView(new(350, 250), 25);
+        canvas.Brush = floor;
+        canvas.Tool = CanvasTool.Circle;
+        canvas.SetMirrorMode(SurfaceMirrorMode.FourWay);
+        if (canvas.MirrorAxis != new Point(1, 0))
+            throw new InvalidOperationException("An even-width layout needs a mirror guide between cells.");
+        var history = new MP_DocumentHistory();
+        canvas.BeforeChange += () => history.Snapshot(canvas.Document);
+        var start = new Point(5, 4);
+        var end = new Point(7, 5);
+        canvas.CurrentModifiers = Keys.Control;
+        canvas.Drag(start, end, finish: false);
+        using var frame = new Bitmap(canvas.Width, canvas.Height);
+        canvas.Render(frame);
+        var copies = new Point[] { new(5, -4), new(-4, 4), new(-4, -4) };
+        if (layout.Items.Count != 3 || history.UndoCount != 0 || copies.Any(cell =>
+            {
+                Point pixel = canvas.ClientFromCell(cell);
+                return frame.GetPixel(pixel.X, pixel.Y).A == 0;
+            }))
+            throw new InvalidOperationException("Mirror preview did not show each copy before drawing.");
+        canvas.FinishDrag(end);
+        var painted = layout.Items.Where(item => item.DefName == floor.DefName).Select(item => new Point(item.X, item.Z)).ToHashSet();
+        if (!copies.All(painted.Contains) || !painted.Contains(new Point(3, 4)) ||
+            history.UndoCount != 1 || canvas.Tool != CanvasTool.Circle)
+            throw new InvalidOperationException("Ctrl did not draw from the clicked center as one mirrored gesture.");
+
+        canvas.CurrentModifiers = Keys.None;
+        canvas.Drag(start, new(8, 7), finish: true, clicks: 2);
+        if (history.UndoCount != 2 || canvas.Tool != CanvasTool.Circle ||
+            !layout.Items.Any(item => item.X == 8 && item.Z == 6 && item.DefName == floor.DefName))
+            throw new InvalidOperationException("A rapid second drag switched away from the chosen brush.");
+        canvas.Document = history.Undo(canvas.Document);
+        if (canvas.MirrorAxis != new Point(1, 0) ||
+            !painted.SetEquals(canvas.Document.Items.Where(item => item.DefName == floor.DefName).Select(item => new Point(item.X, item.Z))))
+            throw new InvalidOperationException("Undo did not restore the whole preceding mirrored gesture.");
+        canvas.Tool = CanvasTool.Hand;
+        canvas.StartMirrorAxisPick();
+        canvas.ClickAt(new(413, 288));
+        if (canvas.MirrorAxis != new Point(5, -3) || canvas.Tool != CanvasTool.Hand)
+            throw new InvalidOperationException("A manual axis did not snap to the half-cell while the hand tool was active.");
+
+        static Point[] Cells(SurfaceStroke stroke)
+        {
+            Rectangle coverage = stroke.MirrorFrames.Aggregate(stroke.Bounds, Rectangle.Union);
+            return (stroke.Alternating ? stroke.CheckedStrips(coverage) : stroke.Strips)
+                .SelectMany(strip => strip.GetCells()).ToArray();
+        }
     }
 
     private static void CheckZoomCaches(Catalog catalog, CatalogItem floor)
@@ -144,13 +218,14 @@ internal static class StudioOrbitalLayerChecks
 
     private sealed class BrushCheckCanvas : StructureCanvas
     {
-        protected override Keys InputModifiers => Keys.None;
+        internal Keys CurrentModifiers;
+        protected override Keys InputModifiers => CurrentModifiers;
 
-        internal void Drag(Point start, Point end, bool finish)
+        internal void Drag(Point start, Point end, bool finish, int clicks = 1)
         {
             var a = ClientFromCell(start);
             var b = ClientFromCell(end);
-            OnMouseDown(new(MouseButtons.Left, 1, a.X, a.Y, 0));
+            OnMouseDown(new(MouseButtons.Left, clicks, a.X, a.Y, 0));
             OnMouseMove(new(MouseButtons.Left, 0, b.X, b.Y, 0));
             if (finish) FinishDrag(end);
         }
@@ -159,6 +234,12 @@ internal static class StudioOrbitalLayerChecks
         {
             var b = ClientFromCell(end);
             OnMouseUp(new(MouseButtons.Left, 1, b.X, b.Y, 0));
+        }
+
+        internal void ClickAt(Point pixel)
+        {
+            OnMouseDown(new(MouseButtons.Left, 1, pixel.X, pixel.Y, 0));
+            OnMouseUp(new(MouseButtons.Left, 1, pixel.X, pixel.Y, 0));
         }
 
         internal void Render(Bitmap frame)

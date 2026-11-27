@@ -10,6 +10,7 @@ internal sealed class WorkspaceDocument
     public bool Dirty, Relocate, Prepared;
     public StructureDocument[] Undo = Array.Empty<StructureDocument>(), Redo = Array.Empty<StructureDocument>();
     public PointF ViewOrigin;
+    public Point? MirrorAxis;
     public float ViewScale;
     public MP_DocumentTabButton Tab;
 }

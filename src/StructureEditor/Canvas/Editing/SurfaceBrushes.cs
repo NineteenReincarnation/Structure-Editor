@@ -10,23 +10,94 @@ public partial class StructureCanvas
     private bool CanPaintSurface => !HasStamp && StructureDocument.IsSurface(Brush?.Kind) && VisibleLayers.Contains(Brush.Kind);
     private SurfaceStroke dragStroke;
     private Point dragStrokeEnd;
+    private bool dragFromCenter;
+    private SurfaceMirror surfaceMirror;
+    private bool mirrorAxisSet;
+    private bool pickingMirrorAxis;
+
+    internal SurfaceMirrorMode MirrorMode => surfaceMirror.Mode;
+    internal Point? MirrorAxis => mirrorAxisSet ? surfaceMirror.Axis : null;
+    internal event Action SurfaceMirrorChanged;
+
+    internal void SetMirrorMode(SurfaceMirrorMode mode)
+    {
+        if (mode != SurfaceMirrorMode.Off && !mirrorAxisSet) CenterMirrorOnLayout();
+        surfaceMirror = surfaceMirror with { Mode = mode };
+        RefreshSurfaceMirror();
+    }
+
+    internal void CenterMirrorOnLayout()
+    {
+        Rectangle bounds = BoundsFor(Document?.Items ?? []);
+        Point axis = bounds.IsEmpty ? Point.Empty : new(bounds.Left + bounds.Right - 1, bounds.Top + bounds.Bottom - 1);
+        SetMirrorAxis(axis);
+    }
+
+    internal void RestoreMirrorAxis(Point? axis)
+    {
+        if (axis is Point saved) SetMirrorAxis(saved);
+        else
+        {
+            mirrorAxisSet = false;
+            if (MirrorMode != SurfaceMirrorMode.Off) CenterMirrorOnLayout();
+        }
+    }
+
+    internal void StartMirrorAxisPick()
+    {
+        EndGesture();
+        pickingMirrorAxis = true;
+        Cursor = Cursors.Cross;
+        Hint?.Invoke("点击格中心或格线设置镜像轴心 · Esc 取消");
+        Invalidate();
+    }
+
+    private Point MirrorAxisAt(Point client) =>
+        new((int)Math.Round(2 * (client.X - origin.X) / cellSize),
+            (int)Math.Round(2 * (origin.Y - client.Y) / cellSize));
+
+    private void SetMirrorAxis(Point axis)
+    {
+        mirrorAxisSet = true;
+        surfaceMirror = surfaceMirror with { Axis = axis };
+        RefreshSurfaceMirror();
+    }
+
+    private void RefreshSurfaceMirror()
+    {
+        dragStroke = null;
+        SurfaceMirrorChanged?.Invoke();
+        Invalidate();
+    }
 
     private SurfaceStroke GetDragStroke(Point end)
     {
-        if (dragStroke == null || end != dragStrokeEnd)
+        bool centered = (InputModifiers & Keys.Control) != 0;
+        if (dragStroke == null || end != dragStrokeEnd || centered != dragFromCenter)
         {
             dragStrokeEnd = end;
-            dragStroke = SurfaceStroke.Build(Tool, gestureStart, end, SurfaceBrushSize, RoundSurfaceBrush);
+            dragFromCenter = centered;
+            dragStroke = surfaceMirror.Expand(SurfaceStroke.Build(Tool, gestureStart, end,
+                SurfaceBrushSize, RoundSurfaceBrush, centered));
         }
         return dragStroke;
     }
 
     private void PaintStrokePoint(Point point)
     {
-        if (!erasing && Tool == CanvasTool.Place && CanPaintSurface && SurfaceBrushSize > 1)
-            foreach (Rectangle row in SurfaceStroke.TipRows(point, SurfaceBrushSize, RoundSurfaceBrush))
-                for (int x = row.Left; x < row.Right; x++) PaintAt(new(x, row.Y));
-        else PaintAt(point);
+        if (erasing || Tool != CanvasTool.Place || !CanPaintSurface)
+        { PaintAt(point); return; }
+        PaintSurfaceTip(point);
+        if (MirrorMode != SurfaceMirrorMode.Off)
+            foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
+                PaintSurfaceTip(surfaceMirror.Reflect(point, reflection));
+    }
+
+    private void PaintSurfaceTip(Point center)
+    {
+        if (SurfaceBrushSize == 1) { PaintAt(center); return; }
+        foreach (Rectangle row in SurfaceStroke.TipRows(center, SurfaceBrushSize, RoundSurfaceBrush))
+            for (int x = row.Left; x < row.Right; x++) PaintAt(new(x, row.Y));
     }
 
     // A surface's position and layer determine its index entries. Repainting can
@@ -63,9 +134,13 @@ public partial class StructureCanvas
         if (stroke.Alternating)
         {
             bool changed = false;
-            foreach (Rectangle cell in stroke.CheckedStrips(stroke.Bounds))
+            foreach (Rectangle cell in stroke.CheckedStrips(surfaceMirror.PaintBounds(stroke)))
                 changed |= SetSurface(cell.Location, cells, Brush);
-            if (changed) MarkSurfaceChanged(Brush.Kind, stroke.Bounds);
+            if (changed)
+            {
+                MarkSurfaceChanged(Brush.Kind, stroke.Bounds);
+                foreach (Rectangle bounds in stroke.MirrorFrames) MarkSurfaceChanged(Brush.Kind, bounds);
+            }
             return;
         }
         foreach (Rectangle strip in stroke.Strips)
@@ -105,11 +180,25 @@ public partial class StructureCanvas
         int left = start.X, right = start.X, top = start.Y, bottom = start.Y;
         foreach (Point cell in pending)
         {
-            SetSurface(cell, cells, Brush);
             left = Math.Min(left, cell.X); right = Math.Max(right, cell.X);
             top = Math.Min(top, cell.Y); bottom = Math.Max(bottom, cell.Y);
         }
-        MarkSurfaceChanged(Brush.Kind, Rectangle.FromLTRB(left, top, right + 1, bottom + 1));
+        Rectangle original = Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
+        int originalCount = pending.Count;
+        foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
+        {
+            for (int i = 0; i < originalCount; i++)
+            {
+                Point reflected = surfaceMirror.Reflect(pending[i], reflection);
+                if (!region.Add(reflected)) continue;
+                if (region.Count > SurfaceStroke.MaxCells) { Hint?.Invoke("镜像填充范围过大，请分区域绘制。"); return; }
+                pending.Add(reflected);
+            }
+        }
+        foreach (Point cell in pending) SetSurface(cell, cells, Brush);
+        MarkSurfaceChanged(Brush.Kind, original);
+        foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
+            MarkSurfaceChanged(Brush.Kind, surfaceMirror.Reflect(original, reflection));
         EndGesture();
     }
 }

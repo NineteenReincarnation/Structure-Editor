@@ -155,6 +155,7 @@ public partial class MainForm
         activeDocument.Document = document; activeDocument.File = currentFile; activeDocument.Dirty = dirty;
         activeDocument.Relocate = saveLocationChanged; activeDocument.SaveDirectory = Program.Paths.SaveDirectory;
         activeDocument.Undo = MP_history.CaptureUndo(); activeDocument.Redo = MP_history.CaptureRedo();
+        activeDocument.MirrorAxis = canvas.MirrorAxis;
         (activeDocument.ViewOrigin, activeDocument.ViewScale) = canvas.CaptureView();
     }
     private void RefreshDocumentTabs()
@@ -186,7 +187,10 @@ public partial class MainForm
             activeDocument = session; document = session.Document; currentFile = session.File; dirty = session.Dirty;
             saveLocationChanged = session.Relocate; Program.Paths.SaveDirectory = session.SaveDirectory;
             MP_history.Restore(session.Undo, session.Redo);
-            canvas.Document = document; canvas.ClearSelection(); canvas.Tool = CanvasTool.Select;
+            canvas.Document = document; canvas.ClearSelection(); canvas.RestoreMirrorAxis(session.MirrorAxis);
+            if (!SurfaceStroke.IsDragTool(canvas.Tool) && canvas.Tool != CanvasTool.Fill &&
+                (canvas.Tool != CanvasTool.Place || !StructureDocument.IsSurface(canvas.Brush?.Kind)))
+                canvas.Tool = CanvasTool.Select;
             RefreshMetadata(); ShowSelection();
             if (session.ViewScale > 0) canvas.RestoreView(session.ViewOrigin, session.ViewScale); else canvas.CenterView();
             RefreshDocumentTabs();

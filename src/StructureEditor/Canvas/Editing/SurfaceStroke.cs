@@ -4,6 +4,8 @@ namespace StructureEditor;
 internal sealed record SurfaceStroke(Rectangle Bounds, IReadOnlyList<Rectangle> Strips, int CellCount)
 {
     internal bool Alternating { get; init; }
+    internal IReadOnlyList<Rectangle> MirrorFrames { get; init; } = [];
+    internal IReadOnlyList<Rectangle> AlternatingRuns { get; init; }
     internal const int MaxCells = 262144;
     private const int MaxDimension = 2048;
 
@@ -13,14 +15,18 @@ internal sealed record SurfaceStroke(Rectangle Bounds, IReadOnlyList<Rectangle> 
         CanvasTool.Diamond or CanvasTool.DiamondOutline or CanvasTool.Triangle or CanvasTool.TriangleOutline or
         CanvasTool.Checkerboard;
 
-    internal static SurfaceStroke Build(CanvasTool tool, Point start, Point end, int size = 1, bool round = false)
+    internal static SurfaceStroke Build(CanvasTool tool, Point start, Point end, int size = 1, bool round = false,
+        bool fromCenter = false)
     {
         int radius = size / 2;
         if (tool is CanvasTool.Circle or CanvasTool.CircleOutline)
         {
-            int side = Math.Max(Math.Abs(end.X - start.X), Math.Abs(end.Y - start.Y));
+            double dx = (double)end.X - start.X, dy = (double)end.Y - start.Y;
+            int side = fromCenter ? (int)Math.Round(Math.Sqrt(dx * dx + dy * dy)) :
+                (int)Math.Max(Math.Abs(dx), Math.Abs(dy));
             end = new(start.X + (end.X < start.X ? -side : side), start.Y + (end.Y < start.Y ? -side : side));
         }
+        if (fromCenter) start = new(2 * start.X - end.X, 2 * start.Y - end.Y);
         Rectangle bounds = Rectangle.FromLTRB(Math.Min(start.X, end.X), Math.Min(start.Y, end.Y),
             Math.Max(start.X, end.X) + 1, Math.Max(start.Y, end.Y) + 1);
         if (tool == CanvasTool.Line || tool == CanvasTool.Place) bounds.Inflate(radius, radius);
@@ -80,6 +86,17 @@ internal sealed record SurfaceStroke(Rectangle Bounds, IReadOnlyList<Rectangle> 
 
     internal IEnumerable<Rectangle> CheckedStrips(Rectangle clip)
     {
+        if (AlternatingRuns != null)
+        {
+            foreach (Rectangle run in AlternatingRuns)
+            {
+                Rectangle area = Rectangle.Intersect(run, clip);
+                for (int y = area.Top; y < area.Bottom; y++)
+                    for (int x = area.Left + ((area.Left - run.Left) & 1); x < area.Right; x += 2)
+                        yield return new(x, y, 1, 1);
+            }
+            yield break;
+        }
         Rectangle visible = Rectangle.Intersect(Bounds, clip);
         for (int y = visible.Top; y < visible.Bottom; y++)
         {
@@ -106,7 +123,7 @@ internal sealed record SurfaceStroke(Rectangle Bounds, IReadOnlyList<Rectangle> 
         return (bounds.Left + Math.Max(0, inset), bounds.Right - Math.Max(0, inset));
     }
 
-    private static void Append(List<Rectangle> strips, int y, int left, int right)
+    internal static void Append(List<Rectangle> strips, int y, int left, int right)
     {
         if (right <= left) return;
         if (strips.Count > 0 && strips[^1] is var previous && previous.Left == left &&

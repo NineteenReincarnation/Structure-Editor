@@ -232,12 +232,44 @@ public partial class MainForm
         MP_layerVisibilityBar.Items.Add(MP_visibleLayers);
         layerBar.Controls.Add(MP_editLayerSelector, 2, 0);
         layerBar.Controls.Add(MP_layerVisibilityBar, 3, 0);
-        var brushBar = new ToolStrip { Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden,
+        var brushBar = new ToolStrip { Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, CanOverflow = false,
             BackColor = layerBar.BackColor, Margin = Padding.Empty, Padding = new(0, 3, 0, 3) };
         var brushes = new ToolStripDropDownButton("笔刷") { ForeColor = text, ToolTipText = "地板与屋顶笔刷" };
         PopulateSurfaceBrushes(brushes);
-        canvas.ToolChanged += () => brushes.ToolTipText = SurfaceBrushLabel(canvas.Tool) is string label
-            ? "地板与屋顶笔刷 · " + label : "地板与屋顶笔刷";
+        CanvasTool? displayedBrushIcon = null;
+        void UpdateBrushButton()
+        {
+            string label = SurfaceBrushLabel(canvas.Tool);
+            string title = label == null ? "笔刷" : "笔刷 · " + label;
+            brushes.ToolTipText = title + "｜镜像 " + SurfaceMirrorLabel(canvas.MirrorMode);
+            brushes.AccessibleName = brushes.ToolTipText;
+            if (TextRenderer.MeasureText(title, brushBar.Font).Width + 18 > brushBar.ClientSize.Width)
+                title = label ?? "笔刷";
+            if (TextRenderer.MeasureText(title, brushBar.Font).Width + 18 <= brushBar.ClientSize.Width)
+            {
+                brushes.Text = title;
+                brushes.DisplayStyle = ToolStripItemDisplayStyle.Text;
+                return;
+            }
+            CanvasTool icon = label == null ? CanvasTool.Place : canvas.Tool;
+            if (displayedBrushIcon != icon)
+            {
+                var old = brushes.Image;
+                brushes.Image = SurfaceBrushIcon(icon, 7);
+                old?.Dispose();
+                displayedBrushIcon = icon;
+            }
+            brushes.DisplayStyle = ToolStripItemDisplayStyle.Image;
+        }
+        canvas.ToolChanged += UpdateBrushButton;
+        canvas.SurfaceMirrorChanged += UpdateBrushButton;
+        brushBar.SizeChanged += (_, _) => UpdateBrushButton();
+        brushes.Disposed += (_, _) =>
+        {
+            canvas.ToolChanged -= UpdateBrushButton;
+            canvas.SurfaceMirrorChanged -= UpdateBrushButton;
+            brushes.Image?.Dispose();
+        };
         brushBar.Items.Add(brushes);
         layerBar.Controls.Add(brushBar, 4, 0);
         // Three layouts instead of a row of fixed-width controls. At the
@@ -246,22 +278,21 @@ public partial class MainForm
         {
             int width = layerBar.ClientSize.Width;
             if (width <= 0) return;
-            brushBar.Visible = width >= 510;
             // Group related controls from left to right. Never let a
             // fixed-width group overflow onto the canvas or hide Open.
             bool tiny = width < 315;
             bool compact = width < 530;
-            int actionsWidth = tiny ? 80 : compact ? 109 : 154;
-            int captionWidth = compact ? 0 : 89;
-            int selectorWidth = tiny ? 93 : compact ? 109 : 132;
-            int visibilityWidth = tiny ? 78 : compact ? 96 : 112;
+            int actionsWidth = tiny ? 74 : compact ? 102 : 154;
+            int captionWidth = width < 640 ? 0 : 89;
+            int selectorWidth = tiny ? 88 : compact ? 103 : 132;
+            int visibilityWidth = tiny ? 73 : compact ? 82 : 112;
             layerBar.SuspendLayout();
             try
             {
                 layerBar.ColumnStyles[0].Width = actionsWidth;
                 layerBar.ColumnStyles[1].SizeType = SizeType.Absolute;
                 layerBar.ColumnStyles[1].Width = captionWidth;
-                MP_layerCaption.Visible = !compact;
+                MP_layerCaption.Visible = captionWidth != 0;
                 layerBar.ColumnStyles[2].Width = selectorWidth;
                 layerBar.ColumnStyles[3].Width = visibilityWidth;
                 createAction.Text = tiny ? "新" : compact ? "新建" : "新建";
@@ -597,7 +628,7 @@ public partial class MainForm
     private void RefreshToolDisplay()
     {
         if (selectionStatus != null) selectionStatus.Text = canvas.HasStamp ? "整组粘贴 · Q/E 旋转 · 左键放置 / Esc 取消"
-            : SurfaceStroke.IsDragTool(canvas.Tool) ? SurfaceBrushLabel(canvas.Tool) + " · 左键拖动"
+            : SurfaceStroke.IsDragTool(canvas.Tool) ? SurfaceBrushLabel(canvas.Tool) + " · 拖动 / Ctrl 从中心"
             : canvas.Tool switch
             { CanvasTool.Select => "选择 · Shift 框选", CanvasTool.Fill => "区域填充 · 点击地板或封闭区", CanvasTool.Erase => "擦除 · 左键拖动", CanvasTool.Hand => "平移 · 拖动视图", CanvasTool.Zoom => "缩放 · Alt 缩小", _ => "放置" };
     }

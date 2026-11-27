@@ -47,8 +47,7 @@ public partial class StructureCanvas : Control
             if (rectangle && tool != value) EndGesture();
             tool = value; stamp = null; ClearPastePreview();
             if (value is not (CanvasTool.Select or CanvasTool.Hand or CanvasTool.Zoom) && selection.Count > 0) ClearSelection();
-            Cursor = value == CanvasTool.Hand ? Cursors.Hand
-                : value == CanvasTool.Zoom || SurfaceStroke.IsDragTool(value) ? Cursors.Cross : Cursors.Default;
+            RefreshToolCursor();
             ToolChanged?.Invoke(); Invalidate();
         }
     }
@@ -62,6 +61,10 @@ public partial class StructureCanvas : Control
     public event Action BeforeChange, Changed, SelectionChanged, ToolChanged;
     public event Action<string> Hint;
     protected virtual Keys InputModifiers => ModifierKeys;
+
+    private void RefreshToolCursor() =>
+        Cursor = spaceHeld || Tool == CanvasTool.Hand && !pickingMirrorAxis ? Cursors.Hand :
+            pickingMirrorAxis || Tool == CanvasTool.Zoom || SurfaceStroke.IsDragTool(Tool) ? Cursors.Cross : Cursors.Default;
 
     public StructureCanvas()
     {
@@ -214,6 +217,8 @@ public partial class StructureCanvas : Control
     }
     public void Cancel()
     {
+        pickingMirrorAxis = false;
+        RefreshToolCursor();
         if (dragging && dragOriginal != null)
         {
             foreach (var item in selection) { index.Remove(item); MarkChanged(item); }
@@ -282,7 +287,7 @@ public partial class StructureCanvas : Control
         if (Tool != CanvasTool.Erase)
         {
             CanvasTool tool = Tool == CanvasTool.RectangleOutline ? Tool : CanvasTool.Rectangle;
-            ApplySurfaceStroke(SurfaceStroke.Build(tool, cells.Location, new(cells.Right - 1, cells.Bottom - 1)));
+            ApplySurfaceStroke(surfaceMirror.Expand(SurfaceStroke.Build(tool, cells.Location, new(cells.Right - 1, cells.Bottom - 1))));
             EndGesture();
             return;
         }
@@ -294,9 +299,22 @@ public partial class StructureCanvas : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e); Focus(); lastMouse = e.Location;
-        if (e.Button == MouseButtons.Middle || (spaceHeld || Tool == CanvasTool.Hand) && e.Button == MouseButtons.Left)
+        if (e.Button == MouseButtons.Middle ||
+            (spaceHeld || Tool == CanvasTool.Hand && !pickingMirrorAxis) && e.Button == MouseButtons.Left)
         { panning = true; panStart = e.Location; panOrigin = origin; Capture = true; return; }
         if (Document == null || Catalog == null) return;
+        if (pickingMirrorAxis && e.Button is MouseButtons.Left or MouseButtons.Right)
+        {
+            pickingMirrorAxis = false;
+            if (e.Button == MouseButtons.Left)
+            {
+                SetMirrorAxis(MirrorAxisAt(e.Location));
+                if (MirrorMode == SurfaceMirrorMode.Off) SetMirrorMode(SurfaceMirrorMode.FourWay);
+            }
+            RefreshToolCursor();
+            Invalidate();
+            return;
+        }
         if (Tool == CanvasTool.Zoom && e.Button == MouseButtons.Left) { ZoomAt(e.Location, (InputModifiers & Keys.Alt) != 0 ? 1 / 1.2f : 1.2f); return; }
         gestureStart = lastGrid = Grid(e.Location); visited.Clear();
         if (e.Button == MouseButtons.Right)
@@ -316,9 +334,11 @@ public partial class StructureCanvas : Control
             }
             return;
         }
-        if (e.Clicks >= 2 && InputModifiers == Keys.None && PickBrushAt(lastGrid)) return;
+        bool shapeBrush = CanPaintSurface && SurfaceStroke.IsDragTool(Tool);
+        bool surfaceBrush = shapeBrush || CanPaintSurface && (Tool is CanvasTool.Place or CanvasTool.Fill);
+        if (!surfaceBrush && e.Clicks >= 2 && InputModifiers == Keys.None && PickBrushAt(lastGrid)) return;
         bool shift = (InputModifiers & Keys.Shift) != 0, ctrl = (InputModifiers & Keys.Control) != 0;
-        if (shift || ctrl || Tool == CanvasTool.Select)
+        if (shift || ctrl && !shapeBrush || Tool == CanvasTool.Select)
         {
             var hit = At(lastGrid);
             if (shift || hit == null)
@@ -352,6 +372,7 @@ public partial class StructureCanvas : Control
         base.OnMouseMove(e); lastMouse = e.Location;
         if (panning) { origin = new(panOrigin.X + e.X - panStart.X, panOrigin.Y + e.Y - panStart.Y); Invalidate(); return; }
         if (Catalog == null || Document == null) return;
+        if (pickingMirrorAxis) { Invalidate(); return; }
         Point grid = Grid(e.Location);
         if (grid == lastGrid) return;
         Hint?.Invoke($"({grid.X}, {grid.Y})  ·  {cellSize / 44:P0}  ·  选中 {selection.Count}  ·  " + (HasStamp ? "Q 逆时针 / E 顺时针旋转 · 左键放置" : "Shift 框选 / 空格拖动平移"));
@@ -400,9 +421,19 @@ public partial class StructureCanvas : Control
         origin = new(position.X + (origin.X - position.X) * cellSize / old, position.Y + (origin.Y - position.Y) * cellSize / old); Invalidate();
     }
     public void ZoomAtCenter(float factor, bool actualSize = false) => ZoomAt(new(Width / 2, Height / 2), actualSize ? 44 / cellSize : factor);
-    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) { spaceHeld = true; Cursor = Cursors.Hand; e.Handled = true; } base.OnKeyDown(e); }
-    protected override void OnKeyUp(KeyEventArgs e) { if (e.KeyCode == Keys.Space) { spaceHeld = false; Cursor = Cursors.Default; } base.OnKeyUp(e); }
-    protected override void OnLostFocus(EventArgs e) { spaceHeld = false; Cursor = Cursors.Default; base.OnLostFocus(e); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Space) { spaceHeld = true; RefreshToolCursor(); e.Handled = true; }
+        if (rectangle && e.KeyCode == Keys.ControlKey) Invalidate();
+        base.OnKeyDown(e);
+    }
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Space) { spaceHeld = false; RefreshToolCursor(); e.Handled = true; }
+        if (rectangle && e.KeyCode == Keys.ControlKey) Invalidate();
+        base.OnKeyUp(e);
+    }
+    protected override void OnLostFocus(EventArgs e) { spaceHeld = false; RefreshToolCursor(); base.OnLostFocus(e); }
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);

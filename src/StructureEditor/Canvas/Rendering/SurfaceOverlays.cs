@@ -21,6 +21,17 @@ public partial class StructureCanvas
         else FillSurfaceStrips(graphics, stroke.Strips, viewport, fill);
         RectangleF bounds = ScreenRect(stroke.Bounds);
         graphics.DrawRectangle(guide, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        foreach (Rectangle frame in stroke.MirrorFrames)
+        {
+            RectangleF copy = ScreenRect(frame);
+            if (copy.IntersectsWith(viewport)) graphics.DrawRectangle(guide, copy.X, copy.Y, copy.Width, copy.Height);
+        }
+        if (dragFromCenter)
+        {
+            PointF center = Screen(gestureStart.X, gestureStart.Y);
+            graphics.DrawLine(guide, center.X - 5, center.Y, center.X + 5, center.Y);
+            graphics.DrawLine(guide, center.X, center.Y - 5, center.X, center.Y + 5);
+        }
         string label = stroke.CellCount < 0 ? "超出单次铺设范围" : $"{stroke.Bounds.Width} × {stroke.Bounds.Height}   {stroke.CellCount:N0} 格";
         TextRenderer.DrawText(graphics, label, Font, SurfaceLabelLocation(bounds), accent, MP_StudioTheme.Canvas,
             TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
@@ -34,8 +45,30 @@ public partial class StructureCanvas
     {
         RectangleF screen = ScreenRect(stroke.Bounds);
         var label = new Rectangle(SurfaceLabelLocation(screen), new Size(215, Font.Height + 8));
+        screen = ScreenRect(surfaceMirror.PaintBounds(stroke));
         screen.Inflate(3, 3);
         return Rectangle.Intersect(ClientRectangle, Rectangle.Union(Rectangle.Ceiling(screen), label));
+    }
+
+    private void DrawSurfaceMirrorAxes(Graphics graphics, Rectangle viewport)
+    {
+        SurfaceMirrorMode mode = MirrorMode;
+        Point axis = surfaceMirror.Axis;
+        if (pickingMirrorAxis)
+        {
+            axis = MirrorAxisAt(lastMouse);
+            if (mode == SurfaceMirrorMode.Off) mode = SurfaceMirrorMode.FourWay;
+        }
+        else if (mode == SurfaceMirrorMode.Off || !CanPaintSurface ||
+            (Tool is not (CanvasTool.Place or CanvasTool.Fill) && !SurfaceStroke.IsDragTool(Tool))) return;
+
+        PointF cross = Screen(axis.X * .5f, axis.Y * .5f);
+        using var guide = new Pen(Color.FromArgb(pickingMirrorAxis ? 225 : 156, 99, 199, 241))
+        { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+        if (mode.HasFlag(SurfaceMirrorMode.LeftRight) && cross.X >= viewport.Left - 1 && cross.X <= viewport.Right + 1)
+            graphics.DrawLine(guide, cross.X, 0, cross.X, Height);
+        if (mode.HasFlag(SurfaceMirrorMode.UpDown) && cross.Y >= viewport.Top - 1 && cross.Y <= viewport.Bottom + 1)
+            graphics.DrawLine(guide, 0, cross.Y, Width, cross.Y);
     }
 
     private void FillSurfaceStrips(Graphics graphics, IEnumerable<Rectangle> strips, RectangleF viewport, Brush brush)

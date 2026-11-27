@@ -96,6 +96,8 @@ public partial class StructureCanvas
                 foreach (var item in selection) { var r = ScreenRect(StructureDocument.Footprint(item, Catalog)); if (r.IntersectsWith(ClientRectangle)) g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
             else { var r = ScreenRect(BoundsFor(selection)); g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
         }
+        DrawSurfaceMirrorAxes(g, e.ClipRectangle);
+        if (pickingMirrorAxis) return;
         if (rectangle)
         {
             DrawSurfaceStrokePreview(g, GetDragStroke(Grid(lastMouse)), e.ClipRectangle);
@@ -139,7 +141,13 @@ public partial class StructureCanvas
             else if (StructureDocument.IsSurface(Brush?.Kind) && VisibleLayers.Contains(Brush.Kind))
             {
                 using var brushPreview = new SolidBrush(Color.FromArgb(65, MP_StudioTheme.Text));
-                if (Tool is CanvasTool.Place or CanvasTool.Line)
+                if (MirrorMode != SurfaceMirrorMode.Off)
+                {
+                    int size = Tool is CanvasTool.Place or CanvasTool.Line ? SurfaceBrushSize : 1;
+                    var tip = surfaceMirror.Expand(SurfaceStroke.Build(CanvasTool.Place, p, p, size, RoundSurfaceBrush));
+                    FillSurfaceStrips(g, tip.Strips, e.ClipRectangle, brushPreview);
+                }
+                else if (Tool is CanvasTool.Place or CanvasTool.Line)
                     foreach (Rectangle row in SurfaceStroke.TipRows(p, SurfaceBrushSize, RoundSurfaceBrush))
                         g.FillRectangle(brushPreview, ScreenRect(row));
                 else g.FillRectangle(brushPreview, ScreenRect(new(p.X, p.Y, 1, 1)));

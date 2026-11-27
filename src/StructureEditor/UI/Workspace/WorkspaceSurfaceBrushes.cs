@@ -16,6 +16,15 @@ public partial class MainForm
     private static string SurfaceBrushLabel(CanvasTool tool) =>
         Array.Find(SurfaceBrushTools, choice => choice.Tool == tool).Label;
 
+    private static readonly (SurfaceMirrorMode Mode, string Label)[] SurfaceMirrorChoices =
+    [
+        (SurfaceMirrorMode.Off, "关闭"), (SurfaceMirrorMode.LeftRight, "左右对称"),
+        (SurfaceMirrorMode.UpDown, "上下对称"), (SurfaceMirrorMode.FourWay, "四向对称")
+    ];
+
+    private static string SurfaceMirrorLabel(SurfaceMirrorMode mode) =>
+        Array.Find(SurfaceMirrorChoices, choice => choice.Mode == mode).Label;
+
     private static Bitmap SurfaceBrushIcon(CanvasTool tool, int tipSize = 3, bool round = false)
     {
         const int size = 16;
@@ -67,8 +76,22 @@ public partial class MainForm
         tip.DropDownItems.Add(new ToolStripSeparator());
         Add(tip, "方形", () => { canvas.RoundSurfaceBrush = false; canvas.Invalidate(); }, () => !canvas.RoundSurfaceBrush, SurfaceBrushIcon(CanvasTool.Place, 9));
         Add(tip, "圆形", () => { canvas.RoundSurfaceBrush = true; canvas.Invalidate(); }, () => canvas.RoundSurfaceBrush, SurfaceBrushIcon(CanvasTool.Place, 9, round: true));
+
+        var mirror = new ToolStripMenuItem("实时镜像");
+        parent.DropDownItems.Add(mirror);
+        foreach (var (mode, label) in SurfaceMirrorChoices)
+            Add(mirror, label, () => { canvas.SetMirrorMode(mode); canvas.Focus(); }, () => canvas.MirrorMode == mode);
+        mirror.DropDownItems.Add(new ToolStripSeparator());
+        AddMenuAction(mirror, "按结构居中", () => { canvas.CenterMirrorOnLayout(); canvas.Focus(); });
+        AddMenuAction(mirror, "在画布设置轴心…", () => { canvas.Focus(); canvas.StartMirrorAxisPick(); });
+        void UpdateMirrorLabel() => mirror.Text = "实时镜像 · " + SurfaceMirrorLabel(canvas.MirrorMode);
+        UpdateMirrorLabel();
+        canvas.SurfaceMirrorChanged += UpdateMirrorLabel;
+        mirror.Disposed += (_, _) => canvas.SurfaceMirrorChanged -= UpdateMirrorLabel;
+
         void UpdateChecks() { foreach (var (item, selected) in checks) item.Checked = selected(); }
         parent.DropDownOpening += (_, _) => UpdateChecks();
         tip.DropDownOpening += (_, _) => UpdateChecks();
+        mirror.DropDownOpening += (_, _) => UpdateChecks();
     }
 }
