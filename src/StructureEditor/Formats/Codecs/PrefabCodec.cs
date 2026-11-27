@@ -11,7 +11,7 @@ internal static class PrefabCodec
         if (document.Items.Any(i => i.Kind is "Roof" or "Marker"))
             throw new InvalidOperationException("原版 Prefab 导出不能保留屋顶或锚点。");
         if(document.Items.Any(i=>i.Kind=="Pawn"))throw new InvalidOperationException("原版 PrefabDef 不支持 PawnKind 编组；请使用框架或 MP 兼容导出，未删除任何单位。");
-        if(document.Items.Any(i=>i.FrameworkModifiers?.Count>0))throw new InvalidOperationException("原版 PrefabDef 无法保存框架对象扩展，请使用框架导出。");
+        if(document.Items.Any(i=>i.Modifiers.Count>0))throw new InvalidOperationException("原版 PrefabDef 无法保存框架对象扩展，请使用框架导出。");
         if (document.StartDormant || document.Items.Any(i=>i.StartDormant == true)
             || document.EnableMPCompatibility)
             throw new InvalidOperationException("原版 PrefabDef 不能表达机械体初始休眠或 MP 拓展。请关闭兼容配置并清除休眠设置，或选择 MP / Framework 格式。JSON 工程不会被修改。");

@@ -40,32 +40,24 @@ public partial class StructureCanvas
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AsyncTextures { get; set; }
     private bool exportingPreview;
-    private CachedTexture SceneTexture(string path, int rotation = 2) => AsyncTextures && !exportingPreview ? Catalog.Textures.Request(path, rotation) : Catalog.Textures.Get(path, rotation);
+    private CachedTexture SceneTexture(string path, int rotation = 2) =>
+        AsyncTextures && !exportingPreview ? Catalog.Textures?.Request(path, rotation) : Catalog.Textures?.Get(path, rotation);
     public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); Invalidate(); }
-    private int terrainPixels = 32;
-    private readonly Dictionary<Point, Bitmap> terrainCache = new();
-    private readonly Queue<Point> terrainCacheOrder = new();
-    private readonly Dictionary<(string Texture, int Rotation, int X, int Y, int Color, int Size), Bitmap> terrainSprites = new();
-    private bool renderingTerrainChunk;
     private List<PlacedItem> solids = new();
     private bool solidDirty = true;
-    public int TerrainCacheBuildCount { get; private set; }
-    private void ClearTerrainCache()
-    {
-        foreach (var image in terrainCache.Values) image.Dispose(); terrainCache.Clear(); terrainCacheOrder.Clear();
-        foreach (var image in terrainSprites.Values) image.Dispose(); terrainSprites.Clear();
-    }
     private void MarkChanged(PlacedItem item)
     {
-        if (item.Kind != "Marker") exposedDeck = null;
-        if (item.Kind != "Terrain") { solidDirty = true; return; }
-        Point chunk = StructureIndex.Chunk(new Point(item.X, item.Z));
-        if (terrainCache.Remove(chunk, out var own)) own.Dispose();
-        foreach (Point step in Neighbors)
-        {
-            Point neighbor = StructureIndex.Chunk(new Point(item.X + step.X, item.Z + step.Y));
-            if (neighbor != chunk && terrainCache.Remove(neighbor, out var image)) image.Dispose();
-        }
+        if (StructureDocument.IsSurface(item.Kind))
+        { MarkSurfaceChanged(item.Kind, new(item.X, item.Z, 1, 1)); return; }
+        if (item.Kind != "Marker") { exposedDeck = null; vacuumOverlay = null; }
+        solidDirty = true;
+    }
+    private void MarkSurfaceChanged(string kind, Rectangle cells)
+    {
+        exposedDeck = null;
+        vacuumOverlay = null;
+        if (kind == "Terrain") InvalidateTerrain(cells);
+        else roofOverlay = null;
     }
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -104,23 +96,20 @@ public partial class StructureCanvas
                 foreach (var item in selection) { var r = ScreenRect(StructureDocument.Footprint(item, Catalog)); if (r.IntersectsWith(ClientRectangle)) g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
             else { var r = ScreenRect(BoundsFor(selection)); g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
         }
-        if (rectangle && Tool == CanvasTool.Line)
+        if (rectangle)
         {
-            using var brushPreview = new SolidBrush(Color.FromArgb(65, MP_StudioTheme.Text));
-            foreach (Point center in LineCells(gestureStart, Grid(lastMouse)))
-                foreach (Point cell in SurfaceFootprint(center))
-                    g.FillRectangle(brushPreview, ScreenRect(new Rectangle(cell, new Size(1, 1))));
+            DrawSurfaceStrokePreview(g, GetDragStroke(Grid(lastMouse)), e.ClipRectangle);
         }
-        else if (boxing || rectangle)
+        else if (boxing)
         {
             Rectangle cells = Between(gestureStart, Grid(lastMouse)); RectangleF box = ScreenRect(cells);
-            Color color = boxing ? Color.FromArgb(106, 199, 225) : Color.FromArgb(137, 218, 166);
+            Color color = Color.FromArgb(106, 199, 225);
             using SolidBrush fill = new(Color.FromArgb(42, color)); using Pen edge = new(color, 2) { DashStyle = DashStyle.Dash };
-            if (Tool != CanvasTool.RectangleOutline || boxing) g.FillRectangle(fill, box);
+            g.FillRectangle(fill, box);
             g.DrawRectangle(edge, box.X, box.Y, box.Width, box.Height);
-            TextRenderer.DrawText(g, $"{cells.Width} × {cells.Height}" + (boxing ? " 框选" : $"  ·  {cells.Width * cells.Height} 格"), Font, Point.Round(new(box.X + 5, box.Y + 5)), Color.White, Color.FromArgb(37, 53, 60));
+            TextRenderer.DrawText(g, $"{cells.Width} × {cells.Height} 框选", Font, Point.Round(new(box.X + 5, box.Y + 5)), Color.White, Color.FromArgb(37, 53, 60));
         }
-        else if (!panning && Tool is CanvasTool.Place or CanvasTool.Rectangle or CanvasTool.RectangleOutline or CanvasTool.Line or CanvasTool.Fill or CanvasTool.Erase && ClientRectangle.Contains(lastMouse))
+        else if (!panning && (Tool is CanvasTool.Place or CanvasTool.Fill or CanvasTool.Erase || SurfaceStroke.IsDragTool(Tool)) && ClientRectangle.Contains(lastMouse))
         {
             Point p = Grid(lastMouse);
             if (Tool == CanvasTool.Erase)
@@ -150,10 +139,12 @@ public partial class StructureCanvas
             else if (StructureDocument.IsSurface(Brush?.Kind) && VisibleLayers.Contains(Brush.Kind))
             {
                 using var brushPreview = new SolidBrush(Color.FromArgb(65, MP_StudioTheme.Text));
-                var cells = Tool is CanvasTool.Place or CanvasTool.Line ? SurfaceFootprint(p) : new[] { p };
-                foreach (Point cell in cells) g.FillRectangle(brushPreview, ScreenRect(new Rectangle(cell, new Size(1, 1))));
+                if (Tool is CanvasTool.Place or CanvasTool.Line)
+                    foreach (Rectangle row in SurfaceStroke.TipRows(p, SurfaceBrushSize, RoundSurfaceBrush))
+                        g.FillRectangle(brushPreview, ScreenRect(row));
+                else g.FillRectangle(brushPreview, ScreenRect(new(p.X, p.Y, 1, 1)));
             }
-            else if (Brush != null && VisibleLayers.Contains(Brush.Kind))
+            else if (Tool == CanvasTool.Place && Brush != null && VisibleLayers.Contains(Brush.Kind))
             {
                 var ghost = new PlacedItem { Kind = Brush.Kind, DefName = Brush.DefName, Stuff = BrushStuff, X = p.X, Z = p.Y, Rotation = BrushRotation };
                 var r = ScreenRect(StructureDocument.Footprint(ghost, Catalog));
@@ -252,41 +243,22 @@ public partial class StructureCanvas
                     ringColor, Color.FromArgb(29, 34, 37));
         }
     }
-    private Bitmap TerrainChunk(Point chunk)
-    {
-        if (terrainCache.TryGetValue(chunk, out var ready)) return ready;
-        int pixels = StructureIndex.ChunkSize * terrainPixels;
-        int capacity = Math.Max(8, 32 * 1024 * 1024 / (pixels * pixels * 4));
-        while (terrainCache.Count >= capacity && terrainCacheOrder.TryDequeue(out var old))
-            if (terrainCache.Remove(old, out var expired)) expired.Dispose();
-        Bitmap image = new(pixels, pixels, PixelFormat.Format32bppPArgb);
-        using Graphics g = Graphics.FromImage(image); g.InterpolationMode = InterpolationMode.Bilinear;
-        float oldSize = cellSize; PointF oldOrigin = origin;
-        try
-        {
-            cellSize = terrainPixels;
-            origin = new((-chunk.X * StructureIndex.ChunkSize + .5f) * terrainPixels, ((chunk.Y + 1) * StructureIndex.ChunkSize - .5f) * terrainPixels);
-            renderingTerrainChunk = true;
-            foreach (var item in index.TerrainChunks[chunk]) DrawItem(g, item);
-        }
-        finally { renderingTerrainChunk = false; cellSize = oldSize; origin = oldOrigin; }
-        TerrainCacheBuildCount++; terrainCache[chunk] = image; terrainCacheOrder.Enqueue(chunk);
-        if (terrainCacheOrder.Count > capacity * 4) { terrainCacheOrder.Clear(); foreach (Point key in terrainCache.Keys) terrainCacheOrder.Enqueue(key); }
-        return image;
-    }
     private void DrawScene(Graphics g, RectangleF viewport, bool drawSolids = true)
     {
         if (VisibleLayers.Contains("Terrain"))
         {
             int quality = cellSize <= 4 ? 4 : cellSize <= 8 ? 8 : cellSize <= 16 ? 16 : 32;
-            if (terrainPixels != quality) { ClearTerrainCache(); terrainPixels = quality; }
             Point a = Grid(Point.Round(new(viewport.Left, viewport.Bottom))), b = Grid(Point.Round(new(viewport.Right, viewport.Top)));
             Point min = StructureIndex.Chunk(new(a.X - 1, a.Y - 1)), max = StructureIndex.Chunk(new(b.X + 1, b.Y + 1));
             for (int z = min.Y; z <= max.Y; z++) for (int x = min.X; x <= max.X; x++)
             {
                 Point chunk = new(x, z); if (!index.TerrainChunks.ContainsKey(chunk)) continue;
                 var dest = ScreenRect(new(x * StructureIndex.ChunkSize, z * StructureIndex.ChunkSize, StructureIndex.ChunkSize, StructureIndex.ChunkSize));
-                if (dest.IntersectsWith(viewport)) g.DrawImage(TerrainChunk(chunk), dest);
+                if (!dest.IntersectsWith(viewport)) continue;
+                Bitmap tile = TerrainChunk(chunk, quality);
+                if (cellSize == quality && dest.X == MathF.Truncate(dest.X) && dest.Y == MathF.Truncate(dest.Y))
+                    g.DrawImageUnscaled(tile, (int)dest.X, (int)dest.Y);
+                else g.DrawImage(tile, dest);
             }
         }
         if (drawSolids)
@@ -302,11 +274,14 @@ public partial class StructureCanvas
     {
         if (solidDirty)
         {
-            solids = Document.Items.Where(i => i.Kind != "Terrain" && !removals.Contains(i)).OrderBy(StructureDocument.DrawOrder).ThenByDescending(i => i.Z).ToList();
+            solids = Document.Items.Where(i => !StructureDocument.IsSurface(i.Kind) && !removals.Contains(i))
+                .OrderBy(StructureDocument.DrawOrder).ThenByDescending(i => i.Z).ToList();
             solidDirty = false;
         }
+        bool roofDrawn = false;
         foreach (var item in solids)
         {
+            if (!roofDrawn && item.Kind == "Marker") { DrawRoofOverlay(g, viewport); roofDrawn = true; }
             if (!VisibleLayers.Contains(item.Kind) || removals.Contains(item)) continue;
             var entry = Catalog.Find(item.Kind, item.DefName);
             var box = ScreenRect(StructureDocument.Footprint(item, Catalog));
@@ -322,6 +297,7 @@ public partial class StructureCanvas
                 }
             }
         }
+        if (!roofDrawn) DrawRoofOverlay(g, viewport);
     }
     private void DrawItem(Graphics g, PlacedItem item, float alpha = 1, StructureIndex linkedIndex = null)
     {
@@ -333,18 +309,7 @@ public partial class StructureCanvas
         if (item.Kind == "Marker") { DrawMarker(g, item, center, alpha, linkedIndex); return; }
         if (entry == null)
         {
-            // Unknown defs are marked by a compact graphic instead of a large
-            // DefName overlay that looks like the sprite has turned into text.
-            RectangleF unknown = ScreenRect(rect);
-            using Pen bad = new(Color.FromArgb(216, 117, 105), Math.Max(1f, cellSize / 12f));
-            using SolidBrush tint = new(Color.FromArgb(90, 139, 68, 64));
-            g.FillRectangle(tint, unknown);
-            g.DrawRectangle(bad, unknown.X, unknown.Y, unknown.Width, unknown.Height);
-            if (unknown.Width > 9 && unknown.Height > 9)
-            {
-                g.DrawLine(bad, unknown.Left + 3, unknown.Top + 3, unknown.Right - 3, unknown.Bottom - 3);
-                g.DrawLine(bad, unknown.Right - 3, unknown.Top + 3, unknown.Left + 3, unknown.Bottom - 3);
-            }
+            DrawMissingTexture(g, ScreenRect(rect), cellSize);
             return;
         }
         string texturePath = Catalog.TextureFor(entry, item.Stuff);
@@ -352,20 +317,7 @@ public partial class StructureCanvas
         var texture = SceneTexture(texturePath, item.Rotation);
         if (texture?.Draw(bitmap => DrawItemSprite(g, item, linkedIndex, entry, texturePath, bitmap, center, color, alpha)) != true)
         {
-            // Request() returns null while a texture is being decoded in the
-            // background. Never swap the mechanoid for an oversized text label:
-            // leave a quiet geometric silhouette until the sprite arrives.
-            RectangleF footprint = ScreenRect(rect);
-            // Draw a subdued placeholder while a sprite is decoding, never
-            // a near-opaque white tile during rapid scrolling or panning.
-            using SolidBrush fallback = new(Color.FromArgb(
-                Math.Clamp((int)(alpha * 62), 0, 255), color));
-            using Pen outline = new(Color.FromArgb(
-                Math.Clamp((int)(alpha * 150), 0, 255), 24, 34, 39), 1);
-            g.FillRectangle(fallback, footprint);
-            if (footprint.Width >= 3 && footprint.Height >= 3)
-                g.DrawRectangle(outline, footprint.X, footprint.Y,
-                    footprint.Width, footprint.Height);
+            DrawTexturePlaceholder(g, ScreenRect(rect), color, alpha);
             return;
         }
         if (!string.IsNullOrEmpty(entry.TopTexture) && entry.TopSize > 0)
@@ -383,6 +335,28 @@ public partial class StructureCanvas
         }
     }
 
+    private static void DrawMissingTexture(Graphics g, RectangleF bounds, float size)
+    {
+        using Pen outline = new(Color.FromArgb(216, 117, 105), Math.Max(1f, size / 12f));
+        using SolidBrush tint = new(Color.FromArgb(90, 139, 68, 64));
+        g.FillRectangle(tint, bounds);
+        g.DrawRectangle(outline, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        if (bounds.Width > 9 && bounds.Height > 9)
+        {
+            g.DrawLine(outline, bounds.Left + 3, bounds.Top + 3, bounds.Right - 3, bounds.Bottom - 3);
+            g.DrawLine(outline, bounds.Right - 3, bounds.Top + 3, bounds.Left + 3, bounds.Bottom - 3);
+        }
+    }
+
+    private static void DrawTexturePlaceholder(Graphics g, RectangleF bounds, Color color, float alpha)
+    {
+        using SolidBrush fill = new(Color.FromArgb(Math.Clamp((int)(alpha * 62), 0, 255), color));
+        using Pen outline = new(Color.FromArgb(Math.Clamp((int)(alpha * 150), 0, 255), 24, 34, 39), 1);
+        g.FillRectangle(fill, bounds);
+        if (bounds.Width >= 3 && bounds.Height >= 3)
+            g.DrawRectangle(outline, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+    }
+
     private void DrawItemSprite(Graphics g, PlacedItem item, StructureIndex linkedIndex, CatalogItem entry,
         string texturePath, Bitmap texture, PointF center, Color color, float alpha)
     {
@@ -394,19 +368,6 @@ public partial class StructureCanvas
             source = LinkedGraphics.GraphicSource(entry, texture, texturePath, neighbors);
         }
         float w = item.Kind == "Terrain" ? 1 : entry.DrawX, h = item.Kind == "Terrain" ? 1 : entry.DrawZ;
-        if (renderingTerrainChunk && item.Kind == "Terrain" && alpha == 1)
-        {
-            var key = (texturePath, item.Rotation, source.X, source.Y, color.ToArgb(), terrainPixels);
-            if (!terrainSprites.TryGetValue(key, out Bitmap tile))
-            {
-                tile = new(terrainPixels, terrainPixels, PixelFormat.Format32bppPArgb);
-                using Graphics tileGraphics = Graphics.FromImage(tile); tileGraphics.InterpolationMode = InterpolationMode.Bilinear;
-                DrawTinted(tileGraphics, texture, new(0, 0, terrainPixels, terrainPixels), source, color, 1);
-                terrainSprites[key] = tile;
-            }
-            PointF topLeft = Screen(item.X - .5f, item.Z + .5f);
-            g.DrawImageUnscaled(tile, Point.Round(topLeft)); return;
-        }
         GraphicsState state = g.Save();
         g.TranslateTransform(center.X + entry.OffsetX * cellSize, center.Y - entry.OffsetZ * cellSize);
         if (entry.GraphicClass != "Graphic_Multi" && entry.Rotatable && !entry.Linked) g.RotateTransform(item.Rotation * 90);

@@ -234,8 +234,10 @@ public partial class MainForm
         layerBar.Controls.Add(MP_layerVisibilityBar, 3, 0);
         var brushBar = new ToolStrip { Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden,
             BackColor = layerBar.BackColor, Margin = Padding.Empty, Padding = new(0, 3, 0, 3) };
-        var brushes = new ToolStripDropDownButton("笔刷") { ForeColor = text };
+        var brushes = new ToolStripDropDownButton("笔刷") { ForeColor = text, ToolTipText = "地板与屋顶笔刷" };
         PopulateSurfaceBrushes(brushes);
+        canvas.ToolChanged += () => brushes.ToolTipText = SurfaceBrushLabel(canvas.Tool) is string label
+            ? "地板与屋顶笔刷 · " + label : "地板与屋顶笔刷";
         brushBar.Items.Add(brushes);
         layerBar.Controls.Add(brushBar, 4, 0);
         // Three layouts instead of a row of fixed-width controls. At the
@@ -594,8 +596,10 @@ public partial class MainForm
 
     private void RefreshToolDisplay()
     {
-        if (selectionStatus != null) selectionStatus.Text = canvas.HasStamp ? "整组粘贴 · Q/E 旋转 · 左键放置 / Esc 取消" : canvas.Tool switch
-        { CanvasTool.Select => "选择 · Shift 框选", CanvasTool.Rectangle => "实心矩形 · 左键拖动", CanvasTool.RectangleOutline => "空心矩形 · 左键拖动", CanvasTool.Line => "直线 · 左键拖动", CanvasTool.Fill => "区域填充 · 点击地板或封闭区", CanvasTool.Erase => "擦除 · 左键拖动", CanvasTool.Hand => "平移 · 拖动视图", CanvasTool.Zoom => "缩放 · Alt 缩小", _ => "放置" };
+        if (selectionStatus != null) selectionStatus.Text = canvas.HasStamp ? "整组粘贴 · Q/E 旋转 · 左键放置 / Esc 取消"
+            : SurfaceStroke.IsDragTool(canvas.Tool) ? SurfaceBrushLabel(canvas.Tool) + " · 左键拖动"
+            : canvas.Tool switch
+            { CanvasTool.Select => "选择 · Shift 框选", CanvasTool.Fill => "区域填充 · 点击地板或封闭区", CanvasTool.Erase => "擦除 · 左键拖动", CanvasTool.Hand => "平移 · 拖动视图", CanvasTool.Zoom => "缩放 · Alt 缩小", _ => "放置" };
     }
     private void ToggleInspector() => inspectorSplit.Panel2Collapsed = !inspectorSplit.Panel2Collapsed;
 }

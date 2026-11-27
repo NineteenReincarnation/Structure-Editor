@@ -148,7 +148,7 @@ public partial class MainForm
         if (item == null) return;
         RememberAsset(item);
         MP_assetView?.MarkSelected(item);
-        bool keepSurfaceTool = canvas.Tool is CanvasTool.Rectangle or CanvasTool.RectangleOutline or CanvasTool.Line or CanvasTool.Fill
+        bool keepSurfaceTool = (SurfaceStroke.IsDragTool(canvas.Tool) || canvas.Tool == CanvasTool.Fill)
             && StructureDocument.IsSurface(item.Kind);
         if (item.Kind == "Roof") SelectCanvasLayer("Roof");
         else if (canvas.EditLayer is "Roof" or "Marker") SelectCanvasLayer(null);

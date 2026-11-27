@@ -8,6 +8,7 @@ namespace StructureEditor;
 
 public class PlacedItem
 {
+    private List<string> frameworkModifiers;
     public string Kind { get; set; } = "Building";
     public string DefName { get; set; }
     public string Stuff { get; set; }
@@ -15,8 +16,14 @@ public class PlacedItem
     public int Z { get; set; }
     public int Rotation { get; set; }
     public bool? StartDormant { get; set; }
-    public List<string> FrameworkModifiers { get; set; } = new();
-    public PlacedItem Copy() { var copy=(PlacedItem)MemberwiseClone();copy.FrameworkModifiers=new(FrameworkModifiers ?? new());return copy; }
+    public List<string> FrameworkModifiers { get => frameworkModifiers ??= new(); set => frameworkModifiers = value; }
+    internal IReadOnlyList<string> Modifiers => frameworkModifiers ?? (IReadOnlyList<string>)Array.Empty<string>();
+    public PlacedItem Copy()
+    {
+        var copy = (PlacedItem)MemberwiseClone();
+        copy.frameworkModifiers = frameworkModifiers is { Count: > 0 } ? new(frameworkModifiers) : null;
+        return copy;
+    }
 }
 
 public class StructureDocument

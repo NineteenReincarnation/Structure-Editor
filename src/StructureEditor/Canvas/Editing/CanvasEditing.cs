@@ -2,7 +2,12 @@
 
 namespace StructureEditor;
 
-public enum CanvasTool { Place, Select, Rectangle, Erase, Hand, Zoom, Line, RectangleOutline, Fill }
+public enum CanvasTool
+{
+    Place, Select, Rectangle, Erase, Hand, Zoom, Line, RectangleOutline, Fill,
+    Circle, CircleOutline, Ellipse, EllipseOutline, Diamond, DiamondOutline,
+    Triangle, TriangleOutline, Checkerboard
+}
 
 public partial class StructureCanvas : Control
 {
@@ -39,9 +44,11 @@ public partial class StructureCanvas : Control
         get => tool;
         set
         {
+            if (rectangle && tool != value) EndGesture();
             tool = value; stamp = null; ClearPastePreview();
             if (value is not (CanvasTool.Select or CanvasTool.Hand or CanvasTool.Zoom) && selection.Count > 0) ClearSelection();
-            Cursor = value == CanvasTool.Hand ? Cursors.Hand : value == CanvasTool.Zoom ? Cursors.Cross : Cursors.Default;
+            Cursor = value == CanvasTool.Hand ? Cursors.Hand
+                : value == CanvasTool.Zoom || SurfaceStroke.IsDragTool(value) ? Cursors.Cross : Cursors.Default;
             ToolChanged?.Invoke(); Invalidate();
         }
     }
@@ -71,7 +78,8 @@ public partial class StructureCanvas : Control
     {
         index = new StructureIndex(Catalog);
         if (Document != null && Catalog != null) foreach (var item in Document.Items) index.Add(item);
-        removals.Clear(); solidDirty = true; exposedDeck = null; ClearTerrainCache(); ClearPastePreview(); Invalidate();
+        removals.Clear(); solidDirty = true; exposedDeck = null; vacuumOverlay = null; roofOverlay = null;
+        ClearTerrainCache(); ClearPastePreview(); Invalidate();
     }
     internal (PointF Origin, float Scale) CaptureView() => (origin, cellSize);
     internal void RestoreView(PointF position, float scale) { origin = position; cellSize = scale; Invalidate(); }
@@ -226,6 +234,7 @@ public partial class StructureCanvas : Control
         if (removals.Count > 0) { Document.Items.RemoveAll(removals.Contains); removals.Clear(); }
         bool changed = transaction;
         transaction = painting = erasing = dragging = boxing = rectangle = panning = false;
+        dragStroke = null;
         Capture = false; dragOriginal = null; visited.Clear();
         if (changed) { Changed?.Invoke(); SelectionChanged?.Invoke(); }
         Invalidate();
@@ -247,10 +256,7 @@ public partial class StructureCanvas : Control
         if (Brush == null || !VisibleLayers.Contains(Brush.Kind)) return;
         if (StructureDocument.IsSurface(Brush.Kind))
         {
-            var existing = SurfaceCells.GetValueOrDefault(cell);
-            if (existing?.DefName == Brush.DefName) return;
-            if (existing != null) RemoveItem(existing);
-            AddItem(new PlacedItem { Kind = Brush.Kind, DefName = Brush.DefName, X = cell.X, Z = cell.Y });
+            if (SetSurface(cell, SurfaceCells, Brush)) MarkSurfaceChanged(Brush.Kind, new(cell, new Size(1, 1)));
             return;
         }
         var item = new PlacedItem { Kind = Brush.Kind, DefName = Brush.DefName, Stuff = BrushStuff, Rotation = BrushRotation, X = cell.X, Z = cell.Y, StartDormant = Brush.CanBeDormant ? BrushDormant : null };
@@ -260,23 +266,29 @@ public partial class StructureCanvas : Control
         {
             var existing = replaced.Single();
             if (existing.X == item.X && existing.Z == item.Z && existing.Rotation == item.Rotation && existing.Stuff == item.Stuff
-                && existing.StartDormant == item.StartDormant && (existing.FrameworkModifiers ?? new()).SequenceEqual(item.FrameworkModifiers)) return;
+                && existing.StartDormant == item.StartDormant && existing.Modifiers.SequenceEqual(item.Modifiers)) return;
         }
         foreach (var oldBuilding in replaced) RemoveItem(oldBuilding);
         AddItem(item);
     }
     private void PaintLine(Point from, Point to)
     {
-        foreach (Point cell in LineCells(from, to)) PaintStrokePoint(cell);
+        foreach (Point cell in SurfaceStroke.WalkLine(from, to)) PaintStrokePoint(cell);
     }
     public void PaintRectangle(Rectangle cells)
     {
         if (!StructureDocument.IsSurface(Brush?.Kind) && Tool != CanvasTool.Erase) { Hint?.Invoke("矩形铺设用于地板和屋顶。"); return; }
-        if ((long)cells.Width * cells.Height > 65536) { Hint?.Invoke("单次矩形最多 65536 格，请分区域铺设。"); return; }
+        if (cells.IsEmpty || cells.Width <= 0 || cells.Height <= 0) return;
+        if (Tool != CanvasTool.Erase)
+        {
+            CanvasTool tool = Tool == CanvasTool.RectangleOutline ? Tool : CanvasTool.Rectangle;
+            ApplySurfaceStroke(SurfaceStroke.Build(tool, cells.Location, new(cells.Right - 1, cells.Bottom - 1)));
+            EndGesture();
+            return;
+        }
+        if ((long)cells.Width * cells.Height > SurfaceStroke.MaxCells) { Hint?.Invoke("擦除范围过大，请分区域操作。"); return; }
         visited.Clear();
-        foreach (Point cell in cells.GetCells())
-            if (Tool != CanvasTool.RectangleOutline || cell.X == cells.Left || cell.X == cells.Right - 1 ||
-                cell.Y == cells.Top || cell.Y == cells.Bottom - 1) PaintAt(cell);
+        foreach (Point cell in cells.GetCells()) PaintAt(cell);
         EndGesture();
     }
     protected override void OnMouseDown(MouseEventArgs e)
@@ -319,9 +331,9 @@ public partial class StructureCanvas : Control
             Selected = hit; SelectionChanged?.Invoke();
             dragging = true; dragOriginal = selection.ToDictionary(i => i, i => i.Copy()); Capture = true;
         }
-        else if (Tool is CanvasTool.Rectangle or CanvasTool.RectangleOutline or CanvasTool.Line)
+        else if (SurfaceStroke.IsDragTool(Tool))
         {
-            if (!StructureDocument.IsSurface(Brush?.Kind)) { Hint?.Invoke("先选择地板或屋顶素材，再拖动矩形。"); return; }
+            if (!CanPaintSurface) { Hint?.Invoke("先选择可见的地板或屋顶素材，再拖出形状。"); return; }
             rectangle = true; Capture = true;
         }
         else if (Tool == CanvasTool.Fill)
@@ -343,6 +355,14 @@ public partial class StructureCanvas : Control
         Point grid = Grid(e.Location);
         if (grid == lastGrid) return;
         Hint?.Invoke($"({grid.X}, {grid.Y})  ·  {cellSize / 44:P0}  ·  选中 {selection.Count}  ·  " + (HasStamp ? "Q 逆时针 / E 顺时针旋转 · 左键放置" : "Shift 框选 / 空格拖动平移"));
+        if (rectangle)
+        {
+            Rectangle previous = SurfacePreviewUpdate(GetDragStroke(lastGrid));
+            Rectangle next = SurfacePreviewUpdate(GetDragStroke(grid));
+            lastGrid = grid;
+            Invalidate(Rectangle.Union(previous, next));
+            return;
+        }
         if (erasing || painting && !HasStamp && Brush?.Kind != "Marker"
             && (StructureDocument.IsSurface(Brush?.Kind) || Brush?.Width == 1 && Brush?.Height == 1)) PaintLine(lastGrid, grid);
         if (dragging && dragOriginal != null)
@@ -365,10 +385,8 @@ public partial class StructureCanvas : Control
         }
         if (e.Button == MouseButtons.Left && rectangle)
         {
-            Point end = Grid(e.Location);
-            if (Tool == CanvasTool.Line) PaintLine(gestureStart, end);
-            else PaintRectangle(Between(gestureStart, end));
-            MP_UiSound.Play(MP_UiSound.Cue.Place);
+            ApplySurfaceStroke(GetDragStroke(Grid(e.Location)));
+            if (transaction) MP_UiSound.Play(MP_UiSound.Cue.Place);
         }
         EndGesture();
     }

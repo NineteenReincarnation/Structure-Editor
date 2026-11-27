@@ -28,11 +28,16 @@ internal static class FrameworkCodec
                 var entry = new XElement("li",new XElement(field,item.DefName),new XElement("position",$"({item.X},0,{item.Z})"));
                 if(!StructureDocument.IsSurface(kind))entry.Add(new XElement("rotation",item.Rotation));
                 if(kind=="Building"&&!string.IsNullOrEmpty(item.Stuff))entry.Add(new XElement("stuffDef",item.Stuff));
-                var modifiers = new XElement("modifiers");
-                foreach(string xml in item.FrameworkModifiers ?? new())modifiers.Add(XElement.Parse(xml));
-                if(UsesMpDormancy(document,catalog,item))
-                    modifiers.Add(new XElement("li",new XAttribute("Class","StructureFramework.Integrations.MPDormancyModifier"),new XElement("dormant",(item.StartDormant??document.StartDormant).ToString().ToLowerInvariant())));
-                if(modifiers.HasElements)entry.Add(modifiers);entries.Add(entry);
+                bool dormant = UsesMpDormancy(document, catalog, item);
+                if (item.Modifiers.Count > 0 || dormant)
+                {
+                    var modifiers = new XElement("modifiers");
+                    foreach (string xml in item.Modifiers) modifiers.Add(XElement.Parse(xml));
+                    if (dormant)
+                        modifiers.Add(new XElement("li",new XAttribute("Class","StructureFramework.Integrations.MPDormancyModifier"),new XElement("dormant",(item.StartDormant??document.StartDormant).ToString().ToLowerInvariant())));
+                    entry.Add(modifiers);
+                }
+                entries.Add(entry);
             }
             if(entries.HasElements)root.Add(entries);
         }

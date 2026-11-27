@@ -64,7 +64,7 @@ internal static class MP_ExportReview
             try
             {
                 document.ValidateDefName();
-                foreach (string modifier in document.Items.SelectMany(item => item.FrameworkModifiers ?? new()))
+                foreach (string modifier in document.Items.SelectMany(item => item.Modifiers))
                     _ = XElement.Parse(modifier);
             }
             catch (Exception ex) { result.Error(ex.Message); }

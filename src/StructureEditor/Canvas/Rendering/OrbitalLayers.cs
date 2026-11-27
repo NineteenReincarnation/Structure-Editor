@@ -32,12 +32,16 @@ public partial class StructureCanvas
         }
 
         foreach (Point cell in surfaces)
-            if (!index.Roofs.ContainsKey(cell) || Neighbors.Any(offset =>
+        {
+            if (!index.Roofs.ContainsKey(cell)) { Visit(cell); continue; }
+            foreach (Point offset in Neighbors)
             {
                 Point neighbor = new(cell.X + offset.X, cell.Y + offset.Y);
-                return !surfaces.Contains(neighbor) && !airtight.Contains(neighbor);
-            }))
+                if (surfaces.Contains(neighbor) || airtight.Contains(neighbor)) continue;
                 Visit(cell);
+                break;
+            }
+        }
         while (queue.TryDequeue(out Point cell))
             foreach (Point offset in Neighbors)
                 Visit(new(cell.X + offset.X, cell.Y + offset.Y));
@@ -46,13 +50,10 @@ public partial class StructureCanvas
 
     private void DrawVacuumPreview(Graphics graphics, RectangleF viewport)
     {
-        exposedDeck ??= FindExposedDeck();
+        vacuumOverlay ??= BuildSurfaceOverlay(exposedDeck ??= FindExposedDeck());
         using var fill = new SolidBrush(Color.FromArgb(96, Color.OrangeRed));
-        foreach (Point cell in exposedDeck)
-        {
-            RectangleF bounds = ScreenRect(new(cell.X, cell.Y, 1, 1));
-            if (bounds.IntersectsWith(viewport)) graphics.FillRectangle(fill, bounds);
-        }
+        foreach (var strips in VisibleSurfaceStrips(vacuumOverlay, viewport))
+            FillSurfaceStrips(graphics, strips, viewport, fill);
     }
 
     private void DrawRoof(Graphics graphics, RectangleF bounds, float alpha)

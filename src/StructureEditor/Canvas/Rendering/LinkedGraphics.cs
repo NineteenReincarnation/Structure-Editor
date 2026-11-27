@@ -2,6 +2,7 @@ namespace StructureEditor;
 
 internal static class LinkedGraphics
 {
+    private static readonly (int X, int Z)[] Corners = [(-1, -1), (-1, 1), (1, 1), (1, -1)];
 
     private sealed class MP_AtlasState
     {
@@ -101,29 +102,33 @@ internal static class LinkedGraphics
 
     internal static int Mask(PlacedItem item, Catalog catalog, IReadOnlyDictionary<Point, PlacedItem> cells)
     {
-        CatalogItem parent = catalog.Find(item.Kind, item.DefName);
-        int mask = 0;
-        foreach (var (dx, dz, bit) in new[] { (0, 1, 1), (1, 0, 2), (0, -1, 4), (-1, 0, 8) })
-        {
-            if (Links(item, parent, catalog, cells, dx, dz)) mask |= bit;
-        }
-        return mask;
+        return Mask(item, catalog, cells, catalog.Find(item.Kind, item.DefName));
     }
+
+    internal static int Mask(PlacedItem item, Catalog catalog, IReadOnlyDictionary<Point, PlacedItem> cells, CatalogItem parent) =>
+        (Links(item, parent, catalog, cells, 0, 1) ? 1 : 0) |
+        (Links(item, parent, catalog, cells, 1, 0) ? 2 : 0) |
+        (Links(item, parent, catalog, cells, 0, -1) ? 4 : 0) |
+        (Links(item, parent, catalog, cells, -1, 0) ? 8 : 0);
+
     private static bool Links(PlacedItem item, CatalogItem parent, Catalog catalog, IReadOnlyDictionary<Point, PlacedItem> cells, int dx, int dz)
     {
         if (!cells.TryGetValue(new(item.X + dx, item.Z + dz), out var neighbor)) return false;
+        if (neighbor.DefName == item.DefName) return true;
+        if (parent?.LinkFlags.Count is not > 0) return false;
         CatalogItem other = catalog.Find(neighbor.Kind, neighbor.DefName);
         // A group flag can also link neighboring different defs; identical
         // curtain pieces link even if their source defs define no linkFlags.
-        return neighbor.DefName == item.DefName ||
-            (parent?.LinkFlags.Count > 0 && other != null &&
-                parent.LinkFlags.Intersect(other.LinkFlags).Any(f => f != "MapEdge"));
+        if (other?.LinkFlags.Count is not > 0) return false;
+        foreach (string flag in parent.LinkFlags)
+            if (flag != "MapEdge" && other.LinkFlags.Contains(flag)) return true;
+        return false;
     }
     internal static int CornerMask(PlacedItem item, Catalog catalog, IReadOnlyDictionary<Point, PlacedItem> cells)
     {
         CatalogItem parent = catalog.Find(item.Kind, item.DefName);
         int mask = 0, bit = 1;
-        foreach (var (dx, dz) in new[] { (-1, -1), (-1, 1), (1, 1), (1, -1) })
+        foreach (var (dx, dz) in Corners)
         {
             if (Links(item, parent, catalog, cells, dx, dz) && Links(item, parent, catalog, cells, dx, 0) && Links(item, parent, catalog, cells, 0, dz)) mask |= bit;
             bit <<= 1;

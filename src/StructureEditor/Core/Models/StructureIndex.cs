@@ -3,14 +3,15 @@ namespace StructureEditor;
 // Cell lookups serve painting, hit testing and linked graphics without scanning the document.
 internal sealed class StructureIndex
 {
-    public const int ChunkSize = 16;
+    private const int ChunkShift = 4;
+    public const int ChunkSize = 1 << ChunkShift;
     public readonly Dictionary<Point, PlacedItem> Solid = new(), Terrain = new();
     public readonly Dictionary<Point, PlacedItem> Roofs = new();
     public readonly Dictionary<string, PlacedItem> Markers = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<Point, HashSet<PlacedItem>> TerrainChunks = new();
     private readonly Catalog catalog;
     public StructureIndex(Catalog catalog) => this.catalog = catalog;
-    public static Point Chunk(Point cell) => new((int)Math.Floor(cell.X / (double)ChunkSize), (int)Math.Floor(cell.Y / (double)ChunkSize));
+    public static Point Chunk(Point cell) => new(cell.X >> ChunkShift, cell.Y >> ChunkShift);
     public void Add(PlacedItem item)
     {
         if (item.Kind == "Roof") { Roofs[new(item.X, item.Z)] = item; return; }
