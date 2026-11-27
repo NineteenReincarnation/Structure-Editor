@@ -105,6 +105,10 @@ internal static class MP_UiSmokeChecks
                         foreach (Control descendant in Descendants(child)) yield return descendant;
                     }
                 }
+                var filters = Descendants(form).Single(control => control.Name == "LibraryFilters");
+                var defaults = Descendants(filters).OfType<ComboBox>().Select(box => box.SelectedItem as string);
+                if (!defaults.SequenceEqual(new[] { "全部素材", "全部类型", "全部分类", "所有来源" }))
+                    throw new InvalidOperationException("The asset library must open with all four filters unrestricted.");
                 var wpfHosts = Descendants(form)
                     .OfType<System.Windows.Forms.Integration.ElementHost>().ToArray();
                 if (wpfHosts.Count(host => host.Child is MP_CpMotionView) != 1

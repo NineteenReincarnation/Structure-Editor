@@ -22,8 +22,10 @@ public partial class MainForm
         // The active left tab already says 素材库. Start with the task users
         // actually perform: search, then progressively narrow the results.
         search.PlaceholderText = "搜索名称 / DefName"; search.BorderStyle = BorderStyle.FixedSingle; Row(search);
-        scopeBox.Items.AddRange(new object[] { "全部素材", "常用", "收藏", "最近使用", "机械集群", "玩家模组", "原版与 DLC" }); scopeBox.SelectedIndex = 6;
-        kindBox.Items.AddRange(new object[] { "建筑", "单位", "地形", "屋顶", "全部类型" }); kindBox.SelectedIndex = 0;
+        scopeBox.Items.AddRange(new object[] { "全部素材", "常用", "收藏", "最近使用", "机械集群", "玩家模组", "原版与 DLC" }); scopeBox.SelectedIndex = 0;
+        kindBox.Items.AddRange(new object[] { "建筑", "单位", "地形", "屋顶", "全部类型" }); kindBox.SelectedIndex = kindBox.Items.Count - 1;
+        groupBox.Items.Add("全部分类"); groupBox.SelectedIndex = 0;
+        packBox.Items.Add("所有来源"); packBox.SelectedIndex = 0;
         Picker("集合", scopeBox); Picker("类型", kindBox); Picker("分类", groupBox); Picker("来源", packBox);
         TableLayoutPanel buttons = new() { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = Padding.Empty };
         buttons.ColumnStyles.Add(new(SizeType.Percent, 50)); buttons.ColumnStyles.Add(new(SizeType.Percent, 50));

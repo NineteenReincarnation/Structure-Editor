@@ -163,7 +163,7 @@ public partial class MainForm
     internal void BindForChecks(Catalog source, StructureDocument structure)
     {
         borrowedCatalog = true; catalog = source; document = structure; canvas.Catalog = source; canvas.Document = document;
-        packBox.Items.Add("所有来源"); packBox.SelectedIndex = 0; RefreshMetadata(); FilterPalette(); ShowSelection(); canvas.CenterView();
+        RefreshPacks(); RefreshGroups(); RefreshMetadata(); FilterPalette(); ShowSelection(); canvas.CenterView();
         status.Text = $"已读取 {catalog.Items.Count} 个素材  ·  Shift 框选 / M 矩形铺地";
     }
 }
