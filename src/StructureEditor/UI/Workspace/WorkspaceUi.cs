@@ -448,16 +448,16 @@ public partial class MainForm
                     int iconSize = Math.Min(27, Math.Max(12, e.Bounds.Height - 6));
                     Rectangle iconRect = new(e.Bounds.X + 5,
                         e.Bounds.Y + (e.Bounds.Height - iconSize) / 2, iconSize, iconSize);
-                    Bitmap sprite = catalog?.Textures?.Request(material.Texture);
-                    if (sprite != null)
+                    var texture = catalog?.Textures?.Request(material.Texture);
+                    bool drawn = texture?.Draw(sprite =>
                     {
                         float scale = Math.Min(iconSize / (float)sprite.Width, iconSize / (float)sprite.Height);
                         int w = Math.Max(1, (int)Math.Round(sprite.Width * scale));
                         int h = Math.Max(1, (int)Math.Round(sprite.Height * scale));
                         e.Graphics.DrawImage(sprite, new Rectangle(iconRect.X + (iconSize - w) / 2,
                             iconRect.Y + (iconSize - h) / 2, w, h));
-                    }
-                    else
+                    }) == true;
+                    if (!drawn)
                     {
                         using SolidBrush swatch = new(material.Color);
                         e.Graphics.FillRectangle(swatch, iconRect);

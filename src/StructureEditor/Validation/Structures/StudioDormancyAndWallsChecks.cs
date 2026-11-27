@@ -13,7 +13,8 @@ internal static class StudioDormancyAndWallsChecks
             string texturePath = catalog.TextureFor(wall, stuff);
             need(texturePath.EndsWith("Wall_Atlas_" + appearance, StringComparison.OrdinalIgnoreCase), "Wall selects native material appearance for " + stuff);
             var atlas = catalog.Textures.Get(texturePath);
-            need(atlas != null && atlas.Width == atlas.Height && atlas.Width >= 128, "Wall resolves an actual16-state atlas for " + stuff + "; " + texturePath + " " + atlas?.Size + (atlas == null ? string.Join("\n", catalog.Textures.Errors) : ""));
+            Size size = atlas?.Read(image => image.Size) ?? Size.Empty;
+            need(size.Width == size.Height && size.Width >= 128, "Wall resolves an actual16-state atlas for " + stuff + "; " + texturePath + " " + size + (atlas == null ? string.Join("\n", catalog.Textures.Errors) : ""));
             StructureDocument walls = new() {};
             for (int mask = 0; mask < 16; mask++)
             {
@@ -24,7 +25,7 @@ internal static class StudioDormancyAndWallsChecks
             }
             using StructureCanvas wallCanvas = new() { Catalog = catalog, Document = walls };
             using Bitmap image = wallCanvas.ExportPreview(); image.Save(Path.Combine(folder, "walls16-" + stuff + ".png"));
-            if (stuff == "Steel") atlas.Save(Path.Combine(folder, "wall-atlas.png"));
+            if (stuff == "Steel") atlas.Draw(bitmap => bitmap.Save(Path.Combine(folder, "wall-atlas.png")));
         }
         // Animal flaps are full-frame door graphics, not guaranteed to be
         // named *_Atlas. They should merge only when placed in neighboring

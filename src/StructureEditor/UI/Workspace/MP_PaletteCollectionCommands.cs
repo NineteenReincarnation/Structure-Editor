@@ -117,8 +117,8 @@ public partial class MainForm
             motionList?.Selected(e.Index) ?? (selected ? 1f : 0f));
         using SolidBrush bg = new(background); e.Graphics.FillRectangle(bg, e.Bounds);
         string texturePath = item.Icon ?? catalog.TextureFor(item);
-        Bitmap image = asyncThumbnails ? catalog.Textures.Request(texturePath) : catalog.Textures.Get(texturePath);
-        if (image != null)
+        var texture = asyncThumbnails ? catalog.Textures.Request(texturePath) : catalog.Textures.Get(texturePath);
+        texture?.Draw(image =>
         {
             Rectangle src = item.Linked && item.Icon == null && LinkedGraphics.IsAtlas(image, texturePath)
                 ? LinkedGraphics.Source(image.Width, image.Height, 0)
@@ -126,7 +126,7 @@ public partial class MainForm
             int iconSize = Px(47); float ratio = Math.Min((float)iconSize / src.Width, (float)iconSize / src.Height);
             Rectangle dest = new(e.Bounds.X + Px(4) + (int)((iconSize - src.Width * ratio) / 2), e.Bounds.Y + Px(6) + (int)((iconSize - src.Height * ratio) / 2), (int)(src.Width * ratio), (int)(src.Height * ratio));
             e.Graphics.DrawImage(image, dest, src, GraphicsUnit.Pixel);
-        }
+        });
         string displayName = ClusterScope && !string.IsNullOrEmpty(item.ClusterWikiName) ? item.ClusterWikiName : item.Label;
         if (Program.Paths.Favorites.Contains(CatalogCollections.Key(item))) displayName = "★ " + displayName;
         TextRenderer.DrawText(e.Graphics, displayName, Font, new Rectangle(e.Bounds.X + Px(58), e.Bounds.Y + Px(9), Math.Max(1, e.Bounds.Width - Px(61)), Px(22)), selected ? MP_StudioTheme.ActiveText : text, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);

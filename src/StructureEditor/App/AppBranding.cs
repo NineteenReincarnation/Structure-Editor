@@ -16,7 +16,7 @@ internal static class AppBranding
         if (mark != null) return;
         using Stream embedded = Assembly.GetExecutingAssembly().GetManifestResourceStream("StructureEditor.Branding.GoldenCube.png");
         if (embedded != null) { using Bitmap image = new(embedded); mark = new Bitmap(image); }
-        else if (textures?.Get("Things/Item/Special/GoldenCube") is Bitmap image) mark = new Bitmap(image);
+        else mark = textures?.Get("Things/Item/Special/GoldenCube")?.Read(image => new Bitmap(image));
         if (mark == null) return;
         using MemoryStream data = new(CreateIcon(mark));
         using Icon loaded = new(data);
@@ -37,7 +37,8 @@ internal static class AppBranding
         using TextureLibrary textures = new();
         textures.AddArchive(Path.Combine(Program.Paths.GameRoot, "Assets.zip"));
         textures.AddArchive(Path.Combine(Program.Paths.GameRoot, "Data", "Anomaly", "Assets.zip"));
-        using Bitmap original = textures.Get("Things/Item/Special/GoldenCube") is Bitmap image ? new Bitmap(image) : throw new FileNotFoundException("未找到异象 DLC 的金色魔方贴图。");
+        using Bitmap original = textures.Get("Things/Item/Special/GoldenCube")?.Read(image => new Bitmap(image))
+            ?? throw new FileNotFoundException("未找到异象 DLC 的金色魔方贴图。");
         Save(original, folder, "RimWorld Anomaly — Things/Item/Special/GoldenCube\nGenerated locally from the user's installed game.\n");
     }
 

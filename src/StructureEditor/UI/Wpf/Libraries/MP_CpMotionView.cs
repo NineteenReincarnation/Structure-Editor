@@ -564,15 +564,10 @@ internal sealed class MP_CpMotionView : WC.UserControl
         string path = item.Icon ?? source.TextureFor(item);
         if (string.IsNullOrEmpty(path)) return null;
         if (imageCache.TryGetValue(path, out var cached)) return cached;
-        System.Drawing.Bitmap bitmap = source.Textures.Request(path);
-        if (bitmap == null) return null;
         try
         {
-            System.Drawing.Rectangle region = item.Linked && item.Icon == null &&
-                LinkedGraphics.IsAtlas(bitmap, path)
-                ? LinkedGraphics.Source(bitmap.Width, bitmap.Height, 0)
-                : new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
-            WB.BitmapSource image = MP_WpfThumbnailFactory.Create(bitmap, region);
+            WB.BitmapSource image = MP_WpfThumbnailFactory.Create(source.Textures.Request(path),
+                path, item.Linked && item.Icon == null);
             if (image == null) return null;
             imageCache[path] = image;
             return image;

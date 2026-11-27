@@ -30,13 +30,13 @@ public class TextureLibrary : IDisposable
     private static readonly string[] KeySuffixes = [".dds.split", ".dds", ".png", ".psd", ".jpg", ".jpeg"];
     private static readonly HashSet<string> ImageExtensions =
         new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".dds" };
-    private readonly Dictionary<string, Bitmap> cache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(string, int), Bitmap> requests = new();
+    private readonly Dictionary<string, CachedTexture> cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string, int), CachedTexture> requests = new();
     // Background decoding takes the synchronous lock. Previously Request()
     // returned null even for already decoded sprites whenever that lock was
     // busy; moving/scrolling quickly then painted the empty fallback, making
     // materials flash pale/white. Publish completed images on a lock-free path.
-    private readonly ConcurrentDictionary<(string, int), Bitmap> readyRequests = new();
+    private readonly ConcurrentDictionary<(string, int), CachedTexture> readyRequests = new();
     private readonly ConcurrentDictionary<(string, string), string> appearancePaths = new();
     private readonly Dictionary<ZipArchive, Dictionary<string, long>> offsets = new();
     public int SourceCount => sources.Count;
@@ -109,15 +109,15 @@ public class TextureLibrary : IDisposable
                 : null;
         return appearancePaths.GetOrAdd(request, Find(request.Item2) ?? Find("Smooth") ?? path);
     }
-    public Bitmap Get(string path, int rotation = 2)
+    internal CachedTexture Get(string path, int rotation = 2)
     {
         lock (sync) return disposed ? null : GetCore(path, rotation);
     }
     // Painting never waits for disk access, decompression or the decoder's first JIT.
-    public Bitmap Request(string path, int rotation = 2)
+    internal CachedTexture Request(string path, int rotation = 2)
     {
         if (disposed || string.IsNullOrWhiteSpace(path)) return null;
-        if (readyRequests.TryGetValue((path, rotation), out Bitmap finished))
+        if (readyRequests.TryGetValue((path, rotation), out CachedTexture finished))
             return finished;
         if (Monitor.TryEnter(sync))
         {
@@ -151,7 +151,7 @@ public class TextureLibrary : IDisposable
             finally { Interlocked.Exchange(ref worker, 0); if (!disposed && !queue.IsEmpty) StartWorker(); }
         });
     }
-    private Bitmap GetCore(string path, int rotation)
+    private CachedTexture GetCore(string path, int rotation)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         if (requests.TryGetValue((path, rotation), out var requested))
@@ -168,7 +168,7 @@ public class TextureLibrary : IDisposable
             else if (sources.ContainsKey(key + "_south")) key += "_south";
             else key = firstUnderDirectory.GetValueOrDefault(key + "/") ?? key;
         }
-        if (cache.TryGetValue(key, out Bitmap ready))
+        if (cache.TryGetValue(key, out CachedTexture ready))
         {
             requests[(path, rotation)] = ready;
             if (ready != null) readyRequests.TryAdd((path, rotation), ready);
@@ -183,10 +183,11 @@ public class TextureLibrary : IDisposable
             Bitmap image;
             if (bytes.Length > 4 && bytes[0] == 'D' && bytes[1] == 'D' && bytes[2] == 'S') image = DecodeDds(bytes, source.Entry?.EndsWith(".split") == true);
             else { using MemoryStream ms = new(bytes); using Bitmap original = new(ms); image = new Bitmap(original); }
-            cache[key] = image;
-            requests[(path, rotation)] = image;
-            readyRequests.TryAdd((path, rotation), image);
-            return image;
+            var texture = new CachedTexture(image);
+            cache[key] = texture;
+            requests[(path, rotation)] = texture;
+            readyRequests.TryAdd((path, rotation), texture);
+            return texture;
         }
         catch (Exception e) { Errors.Add(key + ": " + e); cache[key] = null; requests[(path, rotation)] = null; return null; }
     }
@@ -299,13 +300,17 @@ public class TextureLibrary : IDisposable
     }
     public void Dispose()
     {
+        CachedTexture[] images;
         lock (sync)
         {
             if (disposed) return; disposed = true;
             readyRequests.Clear();
-            foreach (Bitmap bitmap in cache.Values) bitmap?.Dispose();
+            requests.Clear();
+            images = cache.Values.Where(texture => texture != null).ToArray();
+            cache.Clear();
             foreach (ZipArchive zip in archives) zip.Dispose();
             queue.Clear(); pending.Clear(); TextureReady = null;
         }
+        foreach (var texture in images) texture.Dispose();
     }
 }

@@ -92,7 +92,7 @@ internal static class MP_CatalogStartupCacheChecks
             int IndexCount() => (int)field.FieldType.GetProperty("Count")!
                 .GetValue(field.GetValue(textures))!;
             Need(IndexCount() == 0, "Opening a ZIP must not eagerly read its entire offset index.");
-            Need(textures.Get("Test/Preview") is Bitmap,
+            Need(textures.Get("Test/Preview") != null,
                 "First texture request must still decode a standard ZIP entry.");
             Need(IndexCount() == 0,
                 "Standard ZIP textures must decode without a custom offset index.");

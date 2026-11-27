@@ -13,6 +13,17 @@ namespace StructureEditor;
 // unpainted surfaces under rapid virtualization.
 internal static class MP_WpfThumbnailFactory
 {
+    internal static WB.BitmapSource Create(CachedTexture texture, string path, bool linkedAtlas)
+    {
+        return texture?.Read(bitmap =>
+        {
+            Rectangle source = linkedAtlas && LinkedGraphics.IsAtlas(bitmap, path)
+                ? LinkedGraphics.Source(bitmap.Width, bitmap.Height, 0)
+                : new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            return Create(bitmap, source);
+        });
+    }
+
     internal static WB.BitmapSource Create(Bitmap bitmap, Rectangle source, int maxSide = 96)
     {
         if (bitmap == null || source.Width <= 0 || source.Height <= 0) return null;

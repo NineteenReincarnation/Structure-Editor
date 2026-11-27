@@ -555,15 +555,10 @@ internal sealed class MP_WpfTextureCache
         if (string.IsNullOrWhiteSpace(path)) return null;
         string key = path + (item.Linked && item.Icon == null ? "|linked" : "");
         if (cache.TryGetValue(key, out var cached)) return cached;
-        System.Drawing.Bitmap bitmap = source.Textures.Request(path);
-        if (bitmap == null) return null;
         try
         {
-            System.Drawing.Rectangle src = item.Linked && item.Icon == null &&
-                LinkedGraphics.IsAtlas(bitmap, path)
-                ? LinkedGraphics.Source(bitmap.Width, bitmap.Height, 0)
-                : new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
-            WB.BitmapSource image = MP_WpfThumbnailFactory.Create(bitmap, src);
+            WB.BitmapSource image = MP_WpfThumbnailFactory.Create(source.Textures.Request(path),
+                path, item.Linked && item.Icon == null);
             if (image == null) return null;
             while (cacheOrder.Count >= MaxCachedThumbnails)
                 cache.Remove(cacheOrder.Dequeue());

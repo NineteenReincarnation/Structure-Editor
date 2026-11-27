@@ -40,7 +40,7 @@ public partial class StructureCanvas
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AsyncTextures { get; set; }
     private bool exportingPreview;
-    private Bitmap SceneTexture(string path, int rotation = 2) => AsyncTextures && !exportingPreview ? Catalog.Textures.Request(path, rotation) : Catalog.Textures.Get(path, rotation);
+    private CachedTexture SceneTexture(string path, int rotation = 2) => AsyncTextures && !exportingPreview ? Catalog.Textures.Request(path, rotation) : Catalog.Textures.Get(path, rotation);
     public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); Invalidate(); }
     private int terrainPixels = 32;
     private readonly Dictionary<Point, Bitmap> terrainCache = new();
@@ -329,9 +329,9 @@ public partial class StructureCanvas
             return;
         }
         string texturePath = Catalog.TextureFor(entry, item.Stuff);
-        Bitmap texture = SceneTexture(texturePath, item.Rotation);
         Color color = item.Stuff == null ? entry.Color : Catalog.MaterialColor(item.Stuff, entry.Color);
-        if (texture == null)
+        var texture = SceneTexture(texturePath, item.Rotation);
+        if (texture?.Draw(bitmap => DrawItemSprite(g, item, linkedIndex, entry, texturePath, bitmap, center, color, alpha)) != true)
         {
             // Request() returns null while a texture is being decoded in the
             // background. Never swap the mechanoid for an oversized text label:
@@ -349,6 +349,24 @@ public partial class StructureCanvas
                     footprint.Width, footprint.Height);
             return;
         }
+        if (!string.IsNullOrEmpty(entry.TopTexture) && entry.TopSize > 0)
+        {
+            // Finish reading the body texture before acquiring the turret top.
+            SceneTexture(entry.TopTexture)?.Draw(top =>
+            {
+                GraphicsState state = g.Save();
+                g.TranslateTransform(center.X, center.Y);
+                g.RotateTransform(item.Rotation * 90);
+                float size = entry.TopSize * cellSize;
+                DrawTinted(g, top, new(-size / 2, -size / 2, size, size), new(0, 0, top.Width, top.Height), Color.White, alpha);
+                g.Restore(state);
+            });
+        }
+    }
+
+    private void DrawItemSprite(Graphics g, PlacedItem item, StructureIndex linkedIndex, CatalogItem entry,
+        string texturePath, Bitmap texture, PointF center, Color color, float alpha)
+    {
         Rectangle source = new(0, 0, texture.Width, texture.Height);
         if (entry.Linked || LinkedGraphics.IsSeamJoinable(entry))
         {
@@ -385,16 +403,6 @@ public partial class StructureCanvas
                 if ((corners & bit) != 0)
                     g.FillRectangle(fill, center.X + (dx * .25f - .25f) * cellSize, center.Y - (dz * .25f + .09f + .25f) * cellSize, .5f * cellSize, .5f * cellSize);
                 bit <<= 1;
-            }
-        }
-        if (!string.IsNullOrEmpty(entry.TopTexture) && entry.TopSize > 0)
-        {
-            Bitmap top = SceneTexture(entry.TopTexture);
-            if (top != null)
-            {
-                state = g.Save(); g.TranslateTransform(center.X, center.Y); g.RotateTransform(item.Rotation * 90);
-                float size = entry.TopSize * cellSize;
-                DrawTinted(g, top, new(-size / 2, -size / 2, size, size), new(0, 0, top.Width, top.Height), Color.White, alpha); g.Restore(state);
             }
         }
     }
