@@ -41,7 +41,6 @@ public partial class MainForm
         prefs.DropDownItems.Add(soundToggle);
         AddMenuAction(edit,"重新读取素材",LoadCatalog,Keys.F5);
         AddMenuAction(objects, "顺时针旋转 90°", canvas.Rotate, Keys.R); AddMenuAction(objects, "吸取为放置笔刷", canvas.Eyedropper, Keys.I); AddMenuAction(objects, "加入 / 取消收藏", ToggleFavorite); AddMenuAction(objects, "居中显示所选", canvas.CenterSelection, Keys.Control | Keys.Home);
-        AddMenuAction(objects, "袭击财富线…", OpenRaidWealth);
         var brushMenu = new ToolStripMenuItem("笔刷与镜像");
         PopulateSurfaceBrushes(brushMenu);
         objects.DropDownItems.Add(brushMenu);
@@ -53,7 +52,14 @@ public partial class MainForm
             renameMarker.Enabled = canvas.Selected?.Kind == "Marker" && canvas.Selection.Count == 1;
         };
         AddMenuAction(view, "适合窗口", canvas.CenterView, Keys.Control | Keys.D0); AddMenuAction(view, "实际大小（100%）", () => canvas.ZoomAtCenter(1, true), Keys.Control | Keys.D1); AddMenuAction(view, "放大", () => canvas.ZoomAtCenter(1.2f), Keys.Control | Keys.Oemplus); AddMenuAction(view, "缩小", () => canvas.ZoomAtCenter(1 / 1.2f), Keys.Control | Keys.OemMinus); AddMenuAction(view, "显示 / 隐藏网格", () => { canvas.ShowGrid = !canvas.ShowGrid; canvas.Invalidate(); }, Keys.G);
-        AddMenuAction(window, "素材库", () => librarySplit.Panel1Collapsed = !librarySplit.Panel1Collapsed); AddMenuAction(window, "属性面板", ToggleInspector); AddMenuAction(window, "重置工作区", () => { librarySplit.Panel1Collapsed = false; inspectorSplit.Panel2Collapsed = false; canvas.CenterView(); });
+        AddMenuAction(window, "结构编辑", () => SelectPrimaryWorkspace(false), Keys.Control | Keys.Shift | Keys.D1);
+        AddMenuAction(window, "袭击财富线", () => SelectPrimaryWorkspace(true), Keys.Control | Keys.Shift | Keys.D2);
+        window.DropDownItems.Add(new ToolStripSeparator());
+        var libraryAction = AddMenuAction(window, "素材库", () => librarySplit.Panel1Collapsed = !librarySplit.Panel1Collapsed);
+        var inspectorAction = AddMenuAction(window, "属性面板", ToggleInspector);
+        var resetAction = AddMenuAction(window, "重置工作区", () => { librarySplit.Panel1Collapsed = false; inspectorSplit.Panel2Collapsed = false; canvas.CenterView(); });
+        window.DropDownOpening += (_, _) => libraryAction.Enabled = inspectorAction.Enabled = resetAction.Enabled = !InRaidWealth;
+        structureMenus = [file, edit, objects, view];
         var firingRanges = AddMenuAction(view, "射击范围", () => MP_ToggleRange("TurretFiringRanges"));
         firingRanges.Name = "TurretFiringRanges";
         firingRanges.ShortcutKeyDisplayString = "Ctrl+K";

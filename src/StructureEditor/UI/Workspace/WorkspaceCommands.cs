@@ -88,6 +88,18 @@ public partial class MainForm
     }
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.Shift | Keys.D1) || keyData == (Keys.Control | Keys.Shift | Keys.D2))
+        {
+            SelectPrimaryWorkspace((keyData & Keys.KeyCode) == Keys.D2);
+            return true;
+        }
+        if (InRaidWealth)
+        {
+            if (keyData == (Keys.Control | Keys.S)) { raidWealthView?.Save(); return true; }
+            if (keyData == (Keys.Control | Keys.F)) { raidWealthView?.FocusSearch(); return true; }
+            if (keyData == Keys.F5) { if (raidWealthView == null) ShowRaidWealthWorkspace(); else LoadCatalog(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
         if (keyData == (Keys.Control | Keys.W)) { Safe(CloseWorkspaceDocument); return true; }
         if (keyData == (Keys.Control | Keys.Tab) || keyData == (Keys.Control | Keys.Shift | Keys.Tab))
         {

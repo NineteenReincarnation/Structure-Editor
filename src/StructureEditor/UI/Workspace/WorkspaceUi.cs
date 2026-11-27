@@ -545,16 +545,19 @@ public partial class MainForm
         selectionStatus = new() { BorderSides = ToolStripStatusLabelBorderSides.None, Text = "放置" };
         status.Text = "正在读取游戏素材…"; strip.Items.Add(status); strip.Items.Add(selectionStatus);
         MP_rootLayout = new MP_SmoothLayout { Dock = DockStyle.Fill,
-            ColumnCount = 1, RowCount = 4, Margin = Padding.Empty,
+            ColumnCount = 1, RowCount = 3, Margin = Padding.Empty,
             Padding = Padding.Empty, BackColor = surface };
         MP_SmoothLayout workspace = MP_rootLayout;
         workspace.ColumnStyles.Add(new(SizeType.Percent, 100));
-        workspace.RowStyles.Add(new(SizeType.AutoSize));
         workspace.RowStyles.Add(new(SizeType.Absolute, MP_WorkspaceHeaderPixels(DeviceDpi)));
         workspace.RowStyles.Add(new(SizeType.Percent, 100));
         workspace.RowStyles.Add(new(SizeType.AutoSize));
-        menu.Dock = strip.Dock = DockStyle.Fill; menu.Margin = topBar.Margin = librarySplit.Margin = strip.Margin = Padding.Empty;
-        workspace.Controls.Add(menu, 0, 0); workspace.Controls.Add(topBar, 0, 1); workspace.Controls.Add(librarySplit, 0, 2); workspace.Controls.Add(strip, 0, 3); Controls.Add(workspace);
+        strip.Dock = DockStyle.Fill; menu.Margin = topBar.Margin = librarySplit.Margin = strip.Margin = Padding.Empty;
+        workspace.Controls.Add(topBar, 0, 0);
+        workspace.Controls.Add(librarySplit, 0, 1);
+        workspace.Controls.Add(strip, 0, 2);
+        Controls.Add(BuildPrimaryWorkspaces(workspace));
+        Controls.Add(menu);
         DpiChanged += (_, _) =>
         {
             if (IsDisposed || Disposing) return;
@@ -568,17 +571,19 @@ public partial class MainForm
     internal bool MP_WorkspaceHeadersFit =>
         MP_rootLayout != null && MP_canvasToolbar != null
         && MP_rootLayout.RowStyles.Count >= 2
-        && MP_rootLayout.RowStyles[1].Height + 1 >=
+        && MP_rootLayout.RowStyles[0].Height + 1 >=
             MP_WorkspaceHeaderPixels(DeviceDpi)
-        && MP_canvasToolbar.Height + 1 >= MP_WorkspaceHeaderPixels(DeviceDpi);
+        && MP_canvasToolbar.Height + 1 >= MP_WorkspaceHeaderPixels(DeviceDpi)
+        && primaryWorkspaces.MP_HeaderFitsDpi;
 
     internal bool MP_WorkspaceHeaderBoundsClear
     {
         get
         {
             if (!MP_WorkspaceHeadersFit) return false;
-            var header = MP_rootLayout.GetControlFromPosition(0, 1);
-            var body = MP_rootLayout.GetControlFromPosition(0, 2);
+            if (!primaryWorkspaces.MP_ContentStartsBelowHeader) return false;
+            var header = MP_rootLayout.GetControlFromPosition(0, 0);
+            var body = MP_rootLayout.GetControlFromPosition(0, 1);
             if (header == null || body == null) return false;
             if (header.Height > 0 && body.Height > 0 && header.Bottom > body.Top)
                 return false;
@@ -594,8 +599,8 @@ public partial class MainForm
     {
         if (MP_rootLayout == null || MP_canvasToolbar == null) return;
         int pixels = MP_WorkspaceHeaderPixels(DeviceDpi);
-        if (Math.Abs(MP_rootLayout.RowStyles[1].Height - pixels) >= 1f)
-            MP_rootLayout.RowStyles[1].Height = pixels;
+        if (Math.Abs(MP_rootLayout.RowStyles[0].Height - pixels) >= 1f)
+            MP_rootLayout.RowStyles[0].Height = pixels;
         if (MP_canvasToolbar.Height != pixels) MP_canvasToolbar.Height = pixels;
     }
 

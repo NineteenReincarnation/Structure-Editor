@@ -50,7 +50,7 @@ public partial class MainForm : Form
         {
             // List boxes and closed DropDownList controls can classify letters as input keys,
             // bypassing ProcessCmdKey. KeyPreview routes those same mode keys once at form level.
-            if (!InputOwnsShortcut(ShortcutInput, e.KeyData) && HandleModeShortcut(e.KeyData))
+            if (!InRaidWealth && !InputOwnsShortcut(ShortcutInput, e.KeyData) && HandleModeShortcut(e.KeyData))
             { e.Handled = true; e.SuppressKeyPress = true; }
         };
         canvas.BeforeChange += Snapshot;
@@ -63,7 +63,11 @@ public partial class MainForm : Form
         };
         canvas.SelectionChanged += ShowSelection;
         canvas.Hint += message => status.Text = message;
-        FormClosing += (_, e) => { try { if (!AskSaveWorkspace()) e.Cancel = true; } catch (Exception ex) { e.Cancel = true; MessageBox.Show(this, ex.Message); } };
+        FormClosing += (_, e) =>
+        {
+            try { e.Cancel = !ConfirmRaidWealthClose() || !AskSaveWorkspace(); }
+            catch (Exception ex) { e.Cancel = true; MessageBox.Show(this, ex.Message); }
+        };
         Disposed += (_, _) =>
         {
             MP_exportReviewTimer.Stop(); MP_exportReviewTimer.Dispose();

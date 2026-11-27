@@ -1,4 +1,5 @@
 using W = System.Windows;
+using WA = System.Windows.Automation;
 using WC = System.Windows.Controls;
 using Store = StructureEditor.Compatibility.MP_RaidWealthStore;
 
@@ -9,7 +10,11 @@ internal static class StudioRaidWealthChecks
     internal static void Run()
     {
         var folder = Directory.CreateTempSubdirectory("StructureEditorRaidWealth-");
-        try { CheckStore(folder.FullName); }
+        try
+        {
+            CheckStore(folder.FullName);
+            CheckMainWindow(folder.FullName);
+        }
         finally
         {
             foreach (var file in folder.GetFiles()) file.Delete();
@@ -55,46 +60,86 @@ internal static class StudioRaidWealthChecks
         axis.Arrange(new W.Rect(size));
         axis.ShowAmounts(Enumerable.Repeat(100_000L, 30)
             .Concat(Enumerable.Range(81, 30).Select(value => 1000L * value))
-            .Append(1_200_000L), 100_000, 100_000);
+            .Append(1_000_000L).Append(1_200_000L), 100_000, 100_000, 100_000);
         var markers = axis.Children.OfType<WC.Button>().ToArray();
-        var ten = markers.Single(button => (string)button.Content == "10w\n31 台");
-        Need(markers.Any(button => (string)button.Content == "100w+\n1 台"),
-            "Out-of-range wealth must remain visible alongside the main axis.");
+        var ten = markers.Single(button => WA.AutomationProperties.GetName(button).StartsWith("10w"));
+        Need((string)ten.Content == "41" && markers.Sum(button => int.Parse((string)button.Content)) == 61,
+            "The histogram must assign exact boundaries once and exclude wealth beyond 100w.");
         (long First, long Last) opened = default;
         axis.BandSelected += (first, last) => opened = (first, last);
         ten.RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
-        Need(opened == (100_000, 100_000), "The dense 10w marker must remain an exact selectable group.");
-        foreach (var row in markers.GroupBy(WC.Canvas.GetTop))
+        Need(opened == (100_000, 199_999), "A histogram bar must open precisely the range it counted.");
+        double right = 0;
+        foreach (WC.Button button in markers.OrderBy(WC.Canvas.GetLeft))
         {
-            double right = 0;
-            foreach (WC.Button button in row.OrderBy(WC.Canvas.GetLeft))
-            {
-                double left = WC.Canvas.GetLeft(button);
-                Need(left >= right && left + button.Width <= size.Width, "Wealth marker labels must not overlap or clip.");
-                right = left + button.Width;
-            }
+            double left = WC.Canvas.GetLeft(button);
+            Need(left >= right && left + button.Width <= size.Width, "Histogram bars must not overlap or clip.");
+            right = left + button.Width;
         }
     }
 
     private static void CheckView()
     {
-        var baseline = new Dictionary<string, long> { ["First"] = 100_000, ["Second"] = 100_000, ["Other"] = 110_000 };
-        IReadOnlyDictionary<string, long> saved = null;
-        bool closed = false;
-        var view = new MP_RaidWealthView(null, baseline, values => saved = new Dictionary<string, long>(values), "", () => closed = true);
+        var disk = new Dictionary<string, long> { ["First"] = 100_000, ["Second"] = 100_000, ["Other"] = 110_000, ["Beyond"] = 1_200_000 };
+        var view = new MP_RaidWealthView(null, () => disk, (values, baseline) =>
+        {
+            Need(Store.Same(disk, baseline), "Saving twice in one workspace must use the last saved baseline.");
+            disk = new Dictionary<string, long>(values);
+        }, "", () => true);
         var size = new W.Size(715, 505);
         view.Measure(size);
         view.Arrange(new W.Rect(size));
         view.UpdateLayout();
         var controls = Descendants(view).ToArray();
         Need(controls.OfType<WC.TextBlock>().Any(text => text.Text == "10w 档 · 2 台"), "The view must open the 10w list.");
+        Need(controls.OfType<WC.Button>().Any(button => WA.AutomationProperties.GetName(button) == "120w 档 · 1 台"),
+            "Thresholds past the histogram must still have exact, selectable entries.");
+        controls.OfType<WC.Button>().Single(button => WA.AutomationProperties.GetName(button) == "11w 档 · 1 台")
+            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
+        Need(Descendants(view).OfType<WC.TextBlock>().Any(text => text.Text == "11w 档 · 1 台"),
+            "Selecting an exact chip must replace the gallery with that exact group.");
+        controls.OfType<WC.Button>().Single(button => WA.AutomationProperties.GetName(button) == "10w 档 · 2 台")
+            .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
         var input = controls.OfType<WC.TextBox>().Single(box => box.Text == "10w");
         input.Text = "12.5w";
         Need(view.HasEdits, "A pending threshold must be protected from accidental close.");
         controls.OfType<WC.Button>().Single(button => Equals(button.Content, "保存并应用"))
             .RaiseEvent(new W.RoutedEventArgs(WC.Button.ClickEvent));
-        Need(closed && !view.HasEdits && saved?["First"] == 125_000 && saved["Second"] == 100_000,
-            "Save must include an exact pending edit and leave other units in the original group.");
+        Need(!view.HasEdits && disk["First"] == 125_000 && disk["Second"] == 100_000,
+            "Save must apply an exact pending edit and keep the workspace open.");
+        input.Text = "14w";
+        Need(view.Save() && disk["First"] == 140_000 && !view.HasEdits, "The workspace must support successive saves.");
+    }
+
+    private static void CheckMainWindow(string folder)
+    {
+        var originalPaths = Program.Paths;
+        try
+        {
+            Program.Paths = new StudioPaths { ModsConfigPath = Path.Combine(folder, "ModsConfig.xml") };
+            var store = new Store(folder);
+            store.Save(new Dictionary<string, long> { ["FixturePawn"] = 100_000 }, store.Load());
+            using var catalog = new Catalog();
+            using var form = new MainForm();
+            var document = new StructureDocument { DefName = "SE_WealthWorkspaceFixture" };
+            form.BindForChecks(catalog, document);
+            var workspaces = (MP_SectionTabs)form.Controls.Find("PrimaryWorkspaces", true).Single();
+            var host = (System.Windows.Forms.Integration.ElementHost)form.Controls.Find("RaidWealthWorkspace", true).Single();
+            Need(workspaces.MP_SelectedPageTitle == "结构编辑" && host.Child == null, "The main window must start on the structure workspace.");
+            form.SelectPrimaryWorkspace(true);
+            var view = (MP_RaidWealthView)host.Child;
+            var input = Descendants(view).OfType<WC.TextBox>().Single(box => box.Text == "10w");
+            input.Text = "15w";
+            form.SelectPrimaryWorkspace(false);
+            var canvas = (StructureCanvas)typeof(MainForm).GetField("canvas",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            Need(ReferenceEquals(canvas.Document, document), "Switching workspaces must keep the same structure document.");
+            form.SelectPrimaryWorkspace(true);
+            Need(workspaces.MP_SelectedPageTitle == "袭击财富线" && ReferenceEquals(view, host.Child)
+                && input.Text == "15w" && view.HasEdits && store.Load()["FixturePawn"] == 100_000,
+                "Switching to the structure workspace must preserve the wealth draft without saving it.");
+        }
+        finally { Program.Paths = originalPaths; }
     }
 
     private static IEnumerable<W.DependencyObject> Descendants(W.DependencyObject root)

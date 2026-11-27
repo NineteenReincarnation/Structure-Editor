@@ -96,7 +96,7 @@ internal sealed class MP_RaidWealthStore
         using var writeLock = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite,
             FileShare.None, 1, FileOptions.DeleteOnClose);
         if (!Same(Load(), baseline))
-            throw new IOException("财富配置已在其他窗口修改。请重新打开袭击财富线后再编辑。");
+            throw new IOException("财富配置已在其他窗口修改。可用「放弃更改」重新读取配置。");
 
         string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try

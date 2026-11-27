@@ -120,7 +120,7 @@ internal static class MP_UiSmokeChecks
                     || wpfHosts.Count(host => host.Child is MP_FluidStructureLibrary) != 1
                     || wpfHosts.Count(host => host.Child is MP_FluidCpSummary) != 1
                     || wpfHosts.Count(host => host.Child is MP_FluidDocumentBar) != 1
-                    || wpfHosts.Count(host => host.Child is MP_FluidTabBar) != 2)
+                    || wpfHosts.Count(host => host.Child is MP_FluidTabBar) != 3)
                     throw new InvalidOperationException("WPF editor presentation hosts are missing.");
                 // Selection and rubber-band effects must not mask other
                 // rows, the scrollbar, or the search and preview panels.
@@ -146,7 +146,7 @@ internal static class MP_UiSmokeChecks
                     || fitted.Sum() > 185.01d)
                     throw new InvalidOperationException("WPF navigation tabs overflow narrow panels.");
                 var sections = Descendants(form).OfType<MP_SectionTabs>().ToArray();
-                if (sections.Length != 2 || sections.Any(section =>
+                if (sections.Length != 3 || sections.Any(section =>
                 {
                     if (section.Controls.Count != 1 ||
                         section.Controls[0] is not TableLayoutPanel layout) return true;
@@ -159,7 +159,7 @@ internal static class MP_UiSmokeChecks
                 }))
                     throw new InvalidOperationException("Tab headers can overlap editor page content.");
                 var pages = Descendants(form).OfType<MP_PageSurface>().ToArray();
-                if (pages.Length != 5 || !pages.Any(page => page.Title == "集群 CP")
+                if (pages.Length != 7 || !pages.Any(page => page.Title == "集群 CP")
                     || pages.Any(page => page.Parent is not MP_StablePageHost))
                     throw new InvalidOperationException("Workspace pages must stay on stable host panels.");
                 // Switch twice to exercise the flicker-free page host while
@@ -186,7 +186,7 @@ internal static class MP_UiSmokeChecks
                     if (section.SelectedIndex != initial || !section.MP_HasStablePages)
                         throw new InvalidOperationException(
                             "Reverse A/D navigation did not restore the active page.");
-                    var activeSurface = Descendants(section)
+                    var activeSurface = ((MP_StablePageHost)layoutForNavigation.GetControlFromPosition(0, 1)!).Controls
                         .OfType<MP_PageSurface>()
                         .SingleOrDefault(page => page.MP_IsActive);
                     if (activeSurface == null
@@ -214,7 +214,7 @@ internal static class MP_UiSmokeChecks
                 form.ClientSize = savedSize;
                 form.PerformLayout();
                 var tabs = Descendants(form).OfType<MP_SectionTabs>().ToArray();
-                if (tabs.Length != 2 || tabs.Any(tab => tab.SelectedIndex < 0)
+                if (tabs.Length != 3 || tabs.Any(tab => tab.SelectedIndex < 0)
                     || !pages.Any(page => page.Title == "工程")
                     || pages.Any(page => page.Title is "导出" or "结构" or "操作"))
                     throw new InvalidOperationException("Workspace section tabs failed to initialize.");
