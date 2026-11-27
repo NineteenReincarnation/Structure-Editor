@@ -17,7 +17,7 @@ internal static partial class Program
         if (string.IsNullOrWhiteSpace(Paths.GameRoot)) Paths.GameRoot = FindGame();
         int gameArgument = Array.IndexOf(args, "--game");
         if (gameArgument >= 0 && gameArgument + 1 < args.Length) Paths.GameRoot = args[gameArgument + 1];
-        selfTest = args.Contains("--self-test");
+        selfTest = args.Contains("--self-test") || args.Contains("--ui-smoke-test");
         if (args.Contains("--core-only")) { Paths.ModRoot = null; Paths.ExtraMods.Clear(); Paths.LastDocument = null; Paths.AutoLoadActiveMods = false; }
         AssemblyLoadContext.Default.Resolving += (_, name) =>
         {

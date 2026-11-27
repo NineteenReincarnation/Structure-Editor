@@ -123,6 +123,7 @@ internal static class MP_UiSmokeChecks
                     || wpfHosts.Select(h => h.Child).OfType<MP_CpMotionView>()
                         .Any(h => !h.MP_HasSafeLayering))
                     throw new InvalidOperationException("WPF cursor or scrollbar can obscure content.");
+                StudioLibraryActivationChecks.Run();
                 var readout = new MP_PixelReadout { Text = "INDEX / 09" };
                 readout.Measure(new System.Windows.Size(500, 100));
                 if (readout.DesiredSize.Width <= 0 || readout.DesiredSize.Height <= 0)

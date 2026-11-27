@@ -6,7 +6,7 @@ namespace StructureEditor;
 // duplicated selection / layout / native preview logic are no longer created.
 public partial class MainForm
 {
-    private sealed record MP_LibraryEntry(string File, string Id, string Label, bool HasXml);
+    private sealed record MP_LibraryEntry(string File, string Id, string Label, string XmlFile);
     private MP_SectionTabs MP_libraryTabs;
     private MP_FluidStructureLibrary MP_structureView;
     private List<MP_LibraryEntry> MP_libraryEntries = new();
@@ -42,6 +42,11 @@ public partial class MainForm
                     item.Id == id && SamePath(item.File, file));
                 if (entry != null) Safe(() => MP_RenameLibraryEntry(entry));
             },
+            xmlPath => Safe(() =>
+            {
+                Clipboard.SetText(xmlPath);
+                status.Text = "已复制 XML 路径：" + xmlPath;
+            }),
             delta => MP_CycleLibraryPage(delta));
         MP_libraryPreviewDelay.Tick += (_, _) =>
         {
@@ -92,15 +97,20 @@ public partial class MainForm
                         item.File.EndsWith(".structure.json", StringComparison.OrdinalIgnoreCase) ? 0 :
                         item.File.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? 1 : 2)
                     .ThenBy(item => item.File, StringComparer.OrdinalIgnoreCase).First();
-                return new MP_LibraryEntry(chosen.File, chosen.Id, chosen.Label,
-                    group.Any(item => item.File.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)));
+                string xmlFile = group.Where(item => item.File.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(item => SamePath(item.File, chosen.File) ? 0 :
+                        SamePath(item.File, Path.Combine(Path.GetDirectoryName(chosen.File)!, chosen.Id + ".xml")) ? 1 :
+                        MP_IsProjectStructure(item.File) ? 2 : 3)
+                    .ThenBy(item => item.File, StringComparer.OrdinalIgnoreCase)
+                    .Select(item => item.File).FirstOrDefault();
+                return new MP_LibraryEntry(chosen.File, chosen.Id, chosen.Label, xmlFile);
             })
             .OrderBy(item => MP_IsProjectStructure(item.File) ? 0 : 1)
             .ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         MP_libraryLoaded = true;
         MP_structureView?.SetEntries(MP_libraryEntries.Select(item =>
-            new MP_StructureViewEntry(item.File, item.Id, item.Label, item.HasXml)).ToArray());
+            new MP_StructureViewEntry(item.File, item.Id, item.Label, item.XmlFile)).ToArray());
     }
 
     // Preview parsing/rendering and disk I/O run on a dedicated STA worker.

@@ -8,7 +8,7 @@ using WB = System.Windows.Media.Imaging;
 
 namespace StructureEditor;
 
-internal sealed record MP_StructureViewEntry(string File, string Id, string Label, bool HasXml);
+internal sealed record MP_StructureViewEntry(string File, string Id, string Label, string XmlFile);
 
 // Structure library is a fully composited WPF surface. WinForms remains the
 // workspace controller for rename, open and preview generation, but never draws
@@ -18,6 +18,7 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
     private readonly Action<string, string> selectedCallback;
     private readonly Action<string, string> openCallback;
     private readonly Action<string, string> renameCallback;
+    private readonly Action<string> copyXmlPathCallback;
     private readonly WC.TextBox search;
     private readonly WC.TextBlock previewTitle, previewDetail;
     private readonly MP_PixelReadout count;
@@ -63,12 +64,14 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
         Action<string, string> onSelected,
         Action<string, string> onOpened,
         Action<string, string> onRenamed,
+        Action<string> onCopyXmlPath,
         Action<int> onSwitchLibrary = null)
     {
         switchLibrary = onSwitchLibrary;
         selectedCallback = onSelected;
         openCallback = onOpened;
         renameCallback = onRenamed;
+        copyXmlPathCallback = onCopyXmlPath;
         MP_LiltTheme.Apply(this);
         GotKeyboardFocus += (_, _) => MP_NavigationFocused?.Invoke();
         Background = Surface;
@@ -309,7 +312,7 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
             }
             if (active == null) return;
             if (e.Key == WI.Key.Enter)
-                openCallback?.Invoke(active.File, active.Id);
+                ActivateEntry(active);
             else if (e.Key == WI.Key.F2)
                 renameCallback?.Invoke(active.File, active.Id);
             else return;
@@ -430,7 +433,7 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
         RefreshKeyboardRows();
         // Set colors directly on freshly created visuals; no entry fade or
         // color clocks on every tree refresh.
-        RefreshSelectedInk(false);
+        RefreshSelectedInk();
         scrollTarget = Math.Clamp(scroll.VerticalOffset, 0,
             Math.Max(0, scroll.ScrollableHeight));
         slider.Visibility = W.Visibility.Collapsed;
@@ -671,7 +674,8 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
             ((System.Windows.Shapes.Path)((WC.Viewbox)marker).Child).Stroke;
         var ink = MP_StudioTheme.Brush(MP_StudioTheme.Text);
         leafInks[entry.Id] = ink;
-        leafFills[entry.Id] = (WM.SolidColorBrush)row.Background;
+        var fill = (WM.SolidColorBrush)row.Background;
+        leafFills[entry.Id] = fill;
         fileRows[entry.Id] = row;
         var text = new WC.TextBlock
         {
@@ -689,13 +693,13 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
         row.MouseEnter += (_, _) =>
         {
             if (active?.Id != entry.Id)
-                MP_WpfMotion.Tint(leafFills[entry.Id],
+                MP_WpfMotion.Tint(fill,
                     MP_StudioTheme.WpfOpacity(35, MP_StudioTheme.Text), 120);
         };
         row.MouseLeave += (_, _) =>
         {
             if (active?.Id != entry.Id)
-                MP_WpfMotion.Tint(leafFills[entry.Id],
+                MP_WpfMotion.Tint(fill,
                     MP_StudioTheme.WpfOpacity(0, MP_StudioTheme.Text), 120);
         };
         row.MouseLeftButtonUp += (_, e) =>
@@ -703,9 +707,7 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
             if (row.IsMouseOver)
             {
                 row.Focus();
-                Select(entry);
-                MP_UiSound.Play(MP_UiSound.Cue.Navigate);
-                if (e.ClickCount >= 2) openCallback?.Invoke(entry.File, entry.Id);
+                ActivateEntry(entry);
             }
             e.Handled = true;
         };
@@ -717,13 +719,19 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
         var rename = new WC.MenuItem { Header = "重命名…" };
         rename.Click += (_, _) => renameCallback?.Invoke(entry.File, entry.Id);
         menu.Items.Add(rename);
+        if (entry.XmlFile != null)
+        {
+            var copyXmlPath = new WC.MenuItem { Header = "复制 XML 路径" };
+            copyXmlPath.Click += (_, _) => copyXmlPathCallback?.Invoke(entry.XmlFile);
+            menu.Items.Add(copyXmlPath);
+        }
         row.ContextMenu = menu;
         row.MouseRightButtonDown += (_, _) => Select(entry);
         leafRows[entry.Id] = row;
         return row;
     }
 
-    private void RefreshSelectedInk(bool animate = true)
+    private void RefreshSelectedInk()
     {
         foreach (var (id, ink) in leafInks)
         {
@@ -733,16 +741,13 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
             WM.Color background = selected
                 ? MP_StudioTheme.WpfColor(MP_StudioTheme.Active)
                 : MP_StudioTheme.WpfOpacity(0, MP_StudioTheme.Text);
-            if (animate && !MP_Motion.Enabled) animate = false;
-            if (ink.Color != foreground)
+            ink.BeginAnimation(WM.SolidColorBrush.ColorProperty, null);
+            ink.Color = foreground;
+            if (leafFills.TryGetValue(id, out var fill))
             {
-                if (animate) MP_WpfMotion.Tint(ink, foreground, 115);
-                else ink.Color = foreground;
-            }
-            if (leafFills.TryGetValue(id, out var fill) && fill.Color != background)
-            {
-                if (animate) MP_WpfMotion.Tint(fill, background, 115);
-                else fill.Color = background;
+                // End any hover animation before applying the inverted palette.
+                fill.BeginAnimation(WM.SolidColorBrush.ColorProperty, null);
+                fill.Color = background;
             }
             if (fileRows.TryGetValue(id, out var border))
                 ((WM.SolidColorBrush)border.BorderBrush).Color =
@@ -755,19 +760,27 @@ internal sealed class MP_FluidStructureLibrary : WC.UserControl
         }
     }
 
+    internal void ActivateEntry(MP_StructureViewEntry entry)
+    {
+        Select(entry);
+        openCallback?.Invoke(entry.File, entry.Id);
+        MP_UiSound.Play(MP_UiSound.Cue.Open);
+    }
+
     private void Select(MP_StructureViewEntry entry)
     {
         if (active?.Id == entry.Id && active.File == entry.File) return;
         active = entry;
         previewTitle.Text = entry.Label;
         previewTitle.ToolTip = entry.Label;
-        previewDetail.Text = entry.HasXml ? "JSON / XML" : "结构";
+        previewDetail.Text = entry.File.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+            ? "XML" : entry.XmlFile != null ? "JSON / XML" : "JSON";
         preview.Source = null;
         MP_previewState.Text = "正在准备预览…";
         MP_previewState.Visibility = W.Visibility.Visible;
         // Instant inversion is both clearer and more stable than animating
         // the fill/text separately while the WPF host swaps pages.
-        RefreshSelectedInk(false);
+        RefreshSelectedInk();
         slider.Visibility = W.Visibility.Collapsed;
         selectedCallback?.Invoke(entry.File, entry.Id);
     }
