@@ -48,18 +48,18 @@ public partial class StructureCanvas
         if (texture == null && !string.IsNullOrWhiteSpace(path))
         {
             waiting?.Add((path, rotation));
-            if (capturingZoomPreview) zoomTextureRequests.Add((path, rotation));
+            if (capturingCanvasSnapshot) snapshotTextureRequests.Add((path, rotation));
         }
         return texture;
     }
-    public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); ClearZoomPreview(); Invalidate(); }
+    public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); ClearCameraPreviews(); Invalidate(); }
     internal void ApplyDecodedTextures()
     {
         if (Catalog?.Textures is { } textures)
         {
             bool terrainChanged = terrainTextureRequests.Any(textures.IsReady);
             if (terrainChanged) ClearTerrainCache();
-            if (terrainChanged || zoomTextureRequests.Any(textures.IsReady)) ClearZoomPreview();
+            if (terrainChanged || snapshotTextureRequests.Any(textures.IsReady)) ClearCameraPreviews();
             if (pasteTextureRequests.Any(textures.IsReady)) ClearPastePreview();
         }
         Invalidate();
@@ -86,7 +86,8 @@ public partial class StructureCanvas
         g.SmoothingMode = SmoothingMode.None; g.InterpolationMode = InterpolationMode.Bilinear;
         if (Catalog == null || Document == null) return;
         bool zoomPreviewDrawn = DrawZoomPreview(g, e.ClipRectangle);
-        if (!zoomPreviewDrawn) DrawCanvasBase(g, e.ClipRectangle, ShowGrid && cellSize >= 12);
+        if (!zoomPreviewDrawn && !DrawPanPreview(g, e.ClipRectangle))
+            DrawCanvasBase(g, e.ClipRectangle, ShowGrid && cellSize >= 12);
         if (selection.Count > 0)
         {
             using Pen highlight = new(Color.FromArgb(255, 211, 115), 2);
@@ -241,7 +242,8 @@ public partial class StructureCanvas
         g.Restore(state);
         if (cellSize >= 12 && viewport.Contains(center))
             TextRenderer.DrawText(g, $"损毁爆炸 R {radius:0.##} 格", Font,
-                Point.Round(new(center.X + 8, center.Y + 8)), color, Color.FromArgb(29, 34, 37));
+                Point.Round(new(center.X + 8, center.Y + 8)), color, Color.FromArgb(29, 34, 37),
+                TextFormatFlags.PreserveGraphicsClipping);
     }
     private void DrawProximityRange(Graphics g, PlacedItem item, RectangleF viewport, bool preview = false)
     {
@@ -274,7 +276,7 @@ public partial class StructureCanvas
             if (cellSize >= 14 && viewport.Contains(center))
                 TextRenderer.DrawText(g, $"{range.Label} R {range.Radius:0.##} 格", Font,
                     new Point((int)center.X + 8, (int)center.Y + (range.Label == "探测" ? 11 : 29)),
-                    range.Color, Color.FromArgb(29, 34, 37));
+                    range.Color, Color.FromArgb(29, 34, 37), TextFormatFlags.PreserveGraphicsClipping);
         }
     }
     private void DrawShieldRange(Graphics g, PlacedItem item, RectangleF viewport, bool preview = false)
@@ -304,7 +306,7 @@ public partial class StructureCanvas
             if (cellSize >= 13 && viewport.Contains(center))
                 TextRenderer.DrawText(g, $"护盾 R {radius:0.##} 格", Font,
                     new Point((int)center.X + 8, (int)center.Y + 47),
-                    ringColor, Color.FromArgb(29, 34, 37));
+                    ringColor, Color.FromArgb(29, 34, 37), TextFormatFlags.PreserveGraphicsClipping);
         }
     }
     private void DrawScene(Graphics g, RectangleF viewport, bool drawSolids = true)
@@ -358,7 +360,8 @@ public partial class StructureCanvas
                 if (cellSize >= 12 && entry?.CanBeDormant == true && (item.StartDormant ?? Document.StartDormant))
                 {
                     var badge = ScreenRect(StructureDocument.Footprint(item, Catalog));
-                    TextRenderer.DrawText(g, "Z", Font, Point.Round(new(badge.Right - 13, badge.Top)), Color.LightSkyBlue, Color.FromArgb(42, 48, 51));
+                    TextRenderer.DrawText(g, "Z", Font, Point.Round(new(badge.Right - 13, badge.Top)), Color.LightSkyBlue,
+                        Color.FromArgb(42, 48, 51), TextFormatFlags.PreserveGraphicsClipping);
                 }
             }
         }
@@ -485,7 +488,7 @@ public partial class StructureCanvas
         if (disposing)
         {
             zoomSettleTimer?.Dispose();
-            ClearZoomPreview(); ClearTerrainCache(); ClearPastePreview(); ClearOverviewSprites();
+            ClearCameraPreviews(); ClearTerrainCache(); ClearPastePreview(); ClearOverviewSprites();
         }
         base.Dispose(disposing);
     }

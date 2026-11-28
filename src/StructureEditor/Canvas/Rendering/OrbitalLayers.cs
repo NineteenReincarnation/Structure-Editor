@@ -92,6 +92,6 @@ public partial class StructureCanvas
             && (cellSize >= 24 || selection.Contains(item)))
             TextRenderer.DrawText(graphics, item.DefName, Font,
                 Point.Round(new(center.X + radius + 2, center.Y - Font.Height)), color, MP_StudioTheme.Canvas,
-                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
     }
 }

@@ -5,21 +5,21 @@ namespace StructureEditor;
 
 public partial class StructureCanvas
 {
-    private const float ZoomInOverscan = 1.75f;
-    private const float ZoomOutOverscan = 2.65f;
-    private const int ZoomPreviewMaxSide = 1280;
-    private const int ZoomPreviewRefreshMaxSide = 960;
-    private const float ZoomPreviewMaxDensity = 24;
+    private const float ZoomInOverscan = 1.3f;
+    private const float ZoomOutOverscan = 1.9f;
+    private const float MaxZoomUpscale = 1.65f;
+    private const long ZoomPreviewPixelBudget = 12_000_000;
+    private const long ZoomPreviewImagePixels = 5_000_000;
     private const int ZoomSettleMilliseconds = 125;
-    private readonly record struct ZoomStyle(int Layers, bool Edges, bool Vacuum,
+    private readonly record struct CanvasSnapshotStyle(int Layers, bool Grid, bool Edges, bool Vacuum,
         bool Firing, bool Explosion, bool Proximity, bool Shield, bool Dormant, Color Background, Font Font);
-    private sealed record ZoomRaster(Bitmap Image, RectangleF World);
-    private readonly HashSet<(string Path, int Rotation)> zoomTextureRequests = new();
+    private sealed record ZoomRaster(Bitmap Image, RectangleF World, float MaxScale, bool Grid);
+    private readonly HashSet<(string Path, int Rotation)> snapshotTextureRequests = new();
     private System.Windows.Forms.Timer zoomSettleTimer;
-    private ZoomRaster zoomWithoutGrid, zoomWithGrid;
-    private ZoomStyle zoomStyle;
+    private readonly List<ZoomRaster> zoomRasters = new();
+    private CanvasSnapshotStyle zoomStyle;
     private Point zoomAnchor;
-    private bool zoomingView, zoomingOut, capturedDuringZoom, capturingZoomPreview;
+    private bool zoomingView, zoomingOut, capturingCanvasSnapshot;
     internal int ZoomPreviewBuildCount { get; private set; }
 
     private void BeginZoomPreview(Point anchor, bool outward)
@@ -32,7 +32,6 @@ public partial class StructureCanvas
         }
         zoomAnchor = anchor;
         zoomingOut = outward;
-        if (!zoomingView) capturedDuringZoom = false;
         zoomingView = true;
         zoomSettleTimer.Stop();
         zoomSettleTimer.Start();
@@ -48,49 +47,100 @@ public partial class StructureCanvas
 
     private void ClearZoomPreview()
     {
-        zoomWithoutGrid?.Image.Dispose();
-        zoomWithGrid?.Image.Dispose();
-        zoomWithoutGrid = zoomWithGrid = null;
-        zoomTextureRequests.Clear();
+        foreach (var raster in zoomRasters) raster.Image.Dispose();
+        zoomRasters.Clear();
+    }
+
+    private void ClearCameraPreviews()
+    {
+        ClearZoomPreview();
+        ClearPanPreview();
+        snapshotTextureRequests.Clear();
+    }
+
+    private CanvasSnapshotStyle GetCanvasSnapshotStyle()
+    {
+        int layers = (VisibleLayers.Contains("Terrain") ? 1 : 0) | (VisibleLayers.Contains("Building") ? 2 : 0) |
+            (VisibleLayers.Contains("Pawn") ? 4 : 0) | (VisibleLayers.Contains("Roof") ? 8 : 0) |
+            (VisibleLayers.Contains("Marker") ? 16 : 0);
+        return new CanvasSnapshotStyle(layers, ShowGrid, ShowPlatformEdges, ShowVacuumPreview,
+            ShowTurretFiringRanges, ShowTurretExplosionRanges, ShowProximityRanges, ShowShieldRanges,
+            Document.StartDormant, BackColor, Font);
     }
 
     private bool DrawZoomPreview(Graphics graphics, Rectangle viewport)
     {
         if (!zoomingView || Width <= 0 || Height <= 0) return false;
-        int layers = (VisibleLayers.Contains("Terrain") ? 1 : 0) | (VisibleLayers.Contains("Building") ? 2 : 0) |
-            (VisibleLayers.Contains("Pawn") ? 4 : 0) | (VisibleLayers.Contains("Roof") ? 8 : 0) |
-            (VisibleLayers.Contains("Marker") ? 16 : 0);
-        var style = new ZoomStyle(layers, ShowPlatformEdges, ShowVacuumPreview,
-            ShowTurretFiringRanges, ShowTurretExplosionRanges, ShowProximityRanges, ShowShieldRanges,
-            Document.StartDormant, BackColor, Font);
+        var style = GetCanvasSnapshotStyle();
         if (zoomStyle != style) { ClearZoomPreview(); zoomStyle = style; }
         bool grid = ShowGrid && cellSize >= 12;
-        ref ZoomRaster raster = ref (grid ? ref zoomWithGrid : ref zoomWithoutGrid);
         var visible = new RectangleF(-origin.X / cellSize, -origin.Y / cellSize, Width / cellSize, Height / cellSize);
-        if (raster == null || !raster.World.Contains(visible))
+        int match = -1;
+        for (int i = 0; i < zoomRasters.Count; i++)
         {
-            var captured = CaptureZoomPreview(visible, grid);
-            raster?.Image.Dispose();
-            raster = captured;
+            var cached = zoomRasters[i];
+            if (cached.Grid == grid && cached.World.Contains(visible) && cached.MaxScale >= cellSize)
+            { match = i; break; }
+        }
+        // The exact frame already painted before the gesture can serve the first zoom-in steps.
+        if (match < 0 && panRaster != null && panStyle == style &&
+            grid == (ShowGrid && panRasterScale >= 12) && cellSize <= panRasterScale * MaxZoomUpscale)
+        {
+            var world = new RectangleF(-panRasterOrigin.X / panRasterScale, -panRasterOrigin.Y / panRasterScale,
+                panRaster.Width / panRasterScale, panRaster.Height / panRasterScale);
+            if (world.Contains(visible))
+            {
+                DrawScaledZoomRaster(graphics, viewport, panRaster, world);
+                return true;
+            }
+        }
+        ZoomRaster raster;
+        if (match >= 0)
+        {
+            raster = zoomRasters[match];
+            zoomRasters.RemoveAt(match);
+        }
+        else raster = CaptureZoomPreview(visible, grid);
+        zoomRasters.Insert(0, raster);
+        long pixels = 0;
+        for (int i = 0; i < zoomRasters.Count; i++)
+        {
+            var image = zoomRasters[i].Image;
+            pixels += (long)image.Width * image.Height;
+            if (i < 4 && pixels <= ZoomPreviewPixelBudget) continue;
+            image.Dispose();
+            zoomRasters.RemoveAt(i--);
         }
 
-        var zoomWorld = raster.World;
+        DrawScaledZoomRaster(graphics, viewport, raster.Image, raster.World);
+        return true;
+    }
+
+    private void DrawScaledZoomRaster(Graphics graphics, Rectangle viewport, Bitmap image, RectangleF zoomWorld)
+    {
         var bounds = new RectangleF(origin.X + zoomWorld.X * cellSize, origin.Y + zoomWorld.Y * cellSize,
             zoomWorld.Width * cellSize, zoomWorld.Height * cellSize);
+        var destination = RectangleF.Intersect(bounds, viewport);
+        if (destination.Width <= 0 || destination.Height <= 0) return;
         var oldInterpolation = graphics.InterpolationMode;
         var oldOffset = graphics.PixelOffsetMode;
+        var oldCompositing = graphics.CompositingMode;
         try
         {
-            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.InterpolationMode = InterpolationMode.Bilinear;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
-            DrawTerrainRaster(graphics, raster.Image, bounds, viewport);
+            if (BackColor.A == 255) graphics.CompositingMode = CompositingMode.SourceCopy;
+            float x = image.Width / bounds.Width, y = image.Height / bounds.Height;
+            RectangleF source = new((destination.X - bounds.X) * x, (destination.Y - bounds.Y) * y,
+                destination.Width * x, destination.Height * y);
+            graphics.DrawImage(image, destination, source, GraphicsUnit.Pixel);
         }
         finally
         {
             graphics.InterpolationMode = oldInterpolation;
             graphics.PixelOffsetMode = oldOffset;
+            graphics.CompositingMode = oldCompositing;
         }
-        return true;
     }
 
     private ZoomRaster CaptureZoomPreview(RectangleF visible, bool grid)
@@ -103,10 +153,8 @@ public partial class StructureCanvas
             visible.X - padX * Math.Clamp(zoomAnchor.X / (float)Width, .08f, .92f),
             visible.Y - padY * Math.Clamp(zoomAnchor.Y / (float)Height, .08f, .92f),
             visible.Width + padX, visible.Height + padY);
-        // Keep capture on the buffered terrain and overview sprite paths even when zoom starts close in.
-        int maxSide = capturedDuringZoom ? ZoomPreviewRefreshMaxSide : ZoomPreviewMaxSide;
-        float density = Math.Min(ZoomPreviewMaxDensity,
-            Math.Min(cellSize * .72f, maxSide / Math.Max(zoomWorld.Width, zoomWorld.Height)));
+        float density = Math.Min(cellSize * (zoomingOut ? .90f : 1.10f),
+            MathF.Sqrt(ZoomPreviewImagePixels / (zoomWorld.Width * zoomWorld.Height)));
         int width = Math.Max(1, (int)Math.Ceiling(zoomWorld.Width * density));
         int height = Math.Max(1, (int)Math.Ceiling(zoomWorld.Height * density));
         zoomWorld.Width = width / density;
@@ -118,7 +166,7 @@ public partial class StructureCanvas
         {
             origin = new(-zoomWorld.X * density, -zoomWorld.Y * density);
             cellSize = density;
-            capturingZoomPreview = true;
+            capturingCanvasSnapshot = true;
             using var graphics = Graphics.FromImage(captured);
             graphics.Clear(BackColor);
             graphics.SmoothingMode = SmoothingMode.None;
@@ -128,12 +176,13 @@ public partial class StructureCanvas
         catch { captured.Dispose(); throw; }
         finally
         {
-            capturingZoomPreview = false;
+            capturingCanvasSnapshot = false;
             origin = previousOrigin;
             cellSize = previousScale;
         }
         ZoomPreviewBuildCount++;
-        capturedDuringZoom = true;
-        return new ZoomRaster(captured, zoomWorld);
+        // Use the same relative quality threshold on viewports that exceed the raster budget.
+        float viewportLimit = MathF.Max(1, MathF.Sqrt((float)Width * Height / ZoomPreviewImagePixels));
+        return new ZoomRaster(captured, zoomWorld, Math.Max(density * MaxZoomUpscale * viewportLimit, cellSize), grid);
     }
 }

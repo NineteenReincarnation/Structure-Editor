@@ -26,6 +26,7 @@ public partial class StructureCanvas : Control
     private float cellSize = 44;
     private Size previousViewSize;
     private bool panning, painting, erasing, dragging, boxing, rectangle, transaction, spaceHeld;
+    private MouseButtons panButton;
     private bool boxAdd;
     private string editLayer;
 
@@ -83,7 +84,7 @@ public partial class StructureCanvas : Control
     }
     private void RebuildIndex()
     {
-        ClearZoomPreview();
+        ClearCameraPreviews();
         index = new StructureIndex(Catalog);
         if (Document != null && Catalog != null) foreach (var item in Document.Items) index.Add(item);
         removals.Clear(); solidDirty = true; exposedDeck = null; vacuumOverlay = null; roofOverlay = null;
@@ -197,6 +198,8 @@ public partial class StructureCanvas : Control
     {
         ICollection<PlacedItem> next = items as ICollection<PlacedItem> ?? items.ToArray();
         if (selection.SetEquals(next)) return;
+        if (selection.Any(item => item.Kind == "Marker") || next.Any(item => item.Kind == "Marker"))
+            ClearCameraPreviews();
         selection.Clear();
         foreach (var item in next) selection.Add(item);
         Selected = selection.LastOrDefault();
@@ -244,13 +247,14 @@ public partial class StructureCanvas : Control
     private void BeforeEdit()
     {
         if (transaction) return;
-        FinishZoomPreview(); ClearZoomPreview();
+        FinishZoomPreview(); ClearCameraPreviews();
         BeforeChange?.Invoke(); transaction = true;
     }
     private void EndGesture()
     {
         if (removals.Count > 0) { Document.Items.RemoveAll(removals.Contains); removals.Clear(); }
         bool changed = transaction;
+        if (panning) ReleasePanScratch();
         transaction = painting = erasing = dragging = boxing = rectangle = panning = false;
         dragStroke = null;
         Capture = false; dragOriginal = null; visited.Clear();
@@ -333,9 +337,15 @@ public partial class StructureCanvas : Control
     {
         FinishZoomPreview();
         base.OnMouseDown(e); Focus(); lastMouse = e.Location;
+        if (panning) return;
         if (e.Button == MouseButtons.Middle ||
             (spaceHeld || Tool == CanvasTool.Hand && !pickingMirrorAxis) && e.Button == MouseButtons.Left)
-        { panning = true; panStart = e.Location; panOrigin = origin; Capture = true; return; }
+        {
+            panning = true; panButton = e.Button; panStart = e.Location; panOrigin = origin;
+            Capture = true;
+            Invalidate();
+            return;
+        }
         if (Document == null || Catalog == null) return;
         if (pickingMirrorAxis && e.Button is MouseButtons.Left or MouseButtons.Right)
         {
@@ -404,7 +414,7 @@ public partial class StructureCanvas : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e); Point previousMouse = lastMouse; lastMouse = e.Location;
-        if (panning) { origin = new(panOrigin.X + e.X - panStart.X, panOrigin.Y + e.Y - panStart.Y); Invalidate(); return; }
+        if (panning) { MovePan(e.Location); return; }
         if (Catalog == null || Document == null) return;
         if (pickingMirrorAxis) { Invalidate(); return; }
         Point grid = Grid(e.Location);
@@ -452,6 +462,11 @@ public partial class StructureCanvas : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        if (panning)
+        {
+            if (e.Button == panButton) { MovePan(e.Location); EndGesture(); }
+            return;
+        }
         if (e.Button == MouseButtons.Left && boxing)
         {
             Rectangle area = Between(gestureStart, Grid(e.Location));
@@ -467,6 +482,14 @@ public partial class StructureCanvas : Control
         }
         EndGesture();
     }
+
+    private void MovePan(Point pointer)
+    {
+        PointF next = new(panOrigin.X + (pointer.X - panStart.X), panOrigin.Y + (pointer.Y - panStart.Y));
+        if (next == origin) return;
+        origin = next;
+        Invalidate();
+    }
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
@@ -481,6 +504,7 @@ public partial class StructureCanvas : Control
             !transaction && !panning && !rectangle && !painting && !erasing && !dragging && !boxing && !pickingMirrorAxis)
             BeginZoomPreview(position, outward: cellSize < old);
         origin = new(position.X + (origin.X - position.X) * cellSize / old, position.Y + (origin.Y - position.Y) * cellSize / old); Invalidate();
+        if (panning) { panStart = position; panOrigin = origin; }
     }
     public void ZoomAtCenter(float factor, bool actualSize = false) => ZoomAt(new(Width / 2, Height / 2), actualSize ? 44 / cellSize : factor);
     internal void ZoomBy(float factor) => ZoomAt(new(Width / 2, Height / 2), factor, interactive: true);
