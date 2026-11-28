@@ -4,6 +4,59 @@ namespace StructureEditor;
 
 internal static class StudioOrbitalLayerChecks
 {
+    internal static void CheckPlatformPreview(Catalog catalog, string folder, Action<bool, string> need)
+    {
+        var platform = catalog.Find("Terrain", "MechanoidPlatform");
+        var space = catalog.Find("Terrain", "Space");
+        need(platform?.PlatformEdges?.Loop.Length > 0 && space?.DontRenderTerrain == true,
+            "Odyssey platform edge textures and invisible terrain are available in the catalog");
+
+        var layout = new StructureDocument { DefName = "SE_PlatformPreview" };
+        for (int z = -2; z <= 4; z++)
+            for (int x = -4; x <= 4; x++)
+                if (!(x == -1 && z is >= 0 and <= 2) && !(z == 0 && x is >= 0 and <= 2))
+                    layout.Items.Add(new() { Kind = "Terrain", DefName = platform.DefName, X = x, Z = z });
+
+        using var canvas = new BrushCheckCanvas { Catalog = catalog, Document = layout, Size = new(640, 560), ShowGrid = false };
+        canvas.RestoreView(new(320, 330), 48);
+        using var before = new Bitmap(canvas.Width, canvas.Height);
+        canvas.Render(before);
+        Point hole = canvas.ClientFromCell(new(1, 0));
+        Point deck = canvas.ClientFromCell(new(1, 1));
+        var holeTop = new Rectangle(hole.X - 20, hole.Y - 22, 40, 26);
+        var deckBottom = new Rectangle(deck.X - 20, deck.Y + 10, 40, 13);
+        bool Differs(Bitmap a, Bitmap b, Rectangle area)
+        {
+            for (int y = area.Top; y < area.Bottom; y++)
+                for (int x = area.Left; x < area.Right; x++)
+                    if (a.GetPixel(x, y) != b.GetPixel(x, y)) return true;
+            return false;
+        }
+
+        using var flat = new Bitmap(canvas.Width, canvas.Height);
+        canvas.ShowPlatformEdges = false;
+        canvas.Render(flat);
+        need(Differs(before, flat, deckBottom), "The rim appears on the deck next to an L-shaped notch");
+        need(Differs(before, flat, holeTop), "The native platform face hangs into the open notch");
+
+        canvas.ShowPlatformEdges = true;
+        canvas.Brush = space;
+        canvas.PaintRectangle(new(1, 0, 1, 1));
+        canvas.Brush = null;
+        using var explicitSpace = new Bitmap(canvas.Width, canvas.Height);
+        canvas.Render(explicitSpace);
+        need(!Differs(before, explicitSpace, holeTop), "Explicit Space renders like an unpainted notch");
+
+        canvas.Brush = platform;
+        canvas.PaintRectangle(new(-1, 0, 1, 3));
+        canvas.PaintRectangle(new(0, 0, 3, 1));
+        canvas.Brush = null;
+        using var filled = new Bitmap(canvas.Width, canvas.Height);
+        canvas.Render(filled);
+        need(!Differs(flat, filled, deckBottom), "Filling the notch removes the rim across terrain chunks");
+        before.Save(Path.Combine(folder, "orbital-platform-edges.png"));
+    }
+
     internal static void Run()
     {
         using var catalog = new Catalog();

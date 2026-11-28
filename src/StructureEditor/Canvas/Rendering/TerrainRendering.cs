@@ -37,14 +37,17 @@ public partial class StructureCanvas
 
     private void InvalidateTerrain(Rectangle cells)
     {
-        if (terrainCache.Count == 0) return;
+        if (terrainCache.Count == 0 && platformEdgeChunks.Count == 0) return;
         cells.Inflate(1, 1);
         Point min = StructureIndex.Chunk(cells.Location);
         Point max = StructureIndex.Chunk(new(cells.Right - 1, cells.Bottom - 1));
         for (int z = min.Y; z <= max.Y; z++)
             for (int x = min.X; x <= max.X; x++)
+            {
+                platformEdgeChunks.Remove(new(x, z));
                 foreach (int density in TerrainDensities)
                     if (terrainCache.TryGetValue((new(x, z), density), out var stale)) EvictTerrain(stale);
+            }
     }
 
     private Bitmap TerrainChunk(Point chunk, int density)
@@ -70,6 +73,7 @@ public partial class StructureCanvas
             pixels.AsSpan(0, pixelCount).Clear();
             foreach (var item in index.TerrainChunks[chunk])
             {
+                if (Catalog.Find("Terrain", item.DefName)?.DontRenderTerrain == true) continue;
                 int x = (item.X - chunk.X * StructureIndex.ChunkSize) * density;
                 int y = ((chunk.Y + 1) * StructureIndex.ChunkSize - 1 - item.Z) * density;
                 int[] tile = TerrainTile(item, density);

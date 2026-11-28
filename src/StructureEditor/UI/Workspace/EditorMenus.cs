@@ -72,6 +72,8 @@ public partial class MainForm
         var shieldRanges = AddMenuAction(view, "护盾范围", () => MP_ToggleRange("ShieldRanges"));
         shieldRanges.Name = "ShieldRanges";
         shieldRanges.ShortcutKeyDisplayString = "Ctrl+J";
+        var platformEdges = AddMenuAction(view, "轨道平台边缘", () => canvas.ShowPlatformEdges = !canvas.ShowPlatformEdges);
+        platformEdges.ToolTipText = "把空白地形视为太空，显示平台交界处的侧沿。";
         var vacuum = AddMenuAction(view, "真空预览", () => canvas.ShowVacuumPreview = !canvas.ShowVacuumPreview);
         vacuum.ToolTipText = "标出暴露于真空的结构格；气密门按关闭估算。";
         view.DropDownOpening += (_, _) =>
@@ -81,6 +83,7 @@ public partial class MainForm
             detectorRanges.Checked = canvas.ShowProximityRanges;
             shieldRanges.Checked = canvas.ShowShieldRanges;
             vacuum.Checked = canvas.ShowVacuumPreview;
+            platformEdges.Checked = canvas.ShowPlatformEdges;
         };
         AddMenuAction(help, "使用说明", () => MP_HelpWindows.Documentation(this));
         AddMenuAction(help, "键盘快捷键", () => MP_HelpWindows.Shortcuts(this));

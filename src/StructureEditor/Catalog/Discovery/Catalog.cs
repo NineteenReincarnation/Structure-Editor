@@ -19,6 +19,8 @@ public class CatalogItem
     public bool ClusterWikiEntry { get; set; }
     public float? ClusterCombatPower { get; set; }
     public string Texture { get; set; }
+    public bool DontRenderTerrain { get; set; }
+    public PlatformEdgeTextures PlatformEdges { get; set; }
     public string Icon { get; set; }
     public string GraphicClass { get; set; }
     public string TopTexture { get; set; }
@@ -48,6 +50,10 @@ public class CatalogItem
     public Color Color { get; set; } = Color.White;
     public override string ToString() => Label + "  [" + DefName + "]";
 }
+
+public sealed record PlatformEdgeTextures(string Flat, string InnerCorner, string OuterCorner,
+    string UShape, string OShape, string Left, string Right, string Single, string[] Loop);
+
 public class MaterialItem
 {
     public string Appearance { get; set; } = "Smooth";
@@ -410,7 +416,18 @@ public class Catalog : IDisposable
     }
     private void AddTerrain(XElement def, string key)
     {
-        var item = Make(def, "Terrain", key, null); item.Group = CatalogGrouping.Terrain(def); Items.Add(item);
+        var item = Make(def, "Terrain", key, null);
+        item.Group = CatalogGrouping.Terrain(def);
+        item.DontRenderTerrain = string.Equals((string)def.Element("dontRender"), "true", StringComparison.OrdinalIgnoreCase);
+        var edges = def.Element("spaceEdgeGraphicData");
+        if (item.Group == "平台与桥梁" && edges != null && (string)edges.Attribute("IsNull") != "True")
+        {
+            string Path(string name) => (string)edges.Element(name + "TexPath");
+            item.PlatformEdges = new(Path("Flat"), Path("CornerInner"), Path("CornerOuter"), Path("UShape"),
+                Path("OShape"), Path("LoopLeft"), Path("LoopRight"), Path("LoopSingle"),
+                edges.Element("LoopTexPaths")?.Elements("li").Select(path => path.Value).ToArray() ?? []);
+        }
+        Items.Add(item);
     }
     private void AddPawn(XElement def, string key)
     {

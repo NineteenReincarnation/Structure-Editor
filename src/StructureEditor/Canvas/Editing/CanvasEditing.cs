@@ -82,6 +82,7 @@ public partial class StructureCanvas : Control
         index = new StructureIndex(Catalog);
         if (Document != null && Catalog != null) foreach (var item in Document.Items) index.Add(item);
         removals.Clear(); solidDirty = true; exposedDeck = null; vacuumOverlay = null; roofOverlay = null;
+        platformEdgeChunks.Clear();
         ClearTerrainCache(); ClearPastePreview(); Invalidate();
     }
     internal (PointF Origin, float Scale) CaptureView() => (origin, cellSize);

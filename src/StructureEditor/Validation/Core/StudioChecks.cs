@@ -26,6 +26,7 @@ internal static class StudioChecks
         doc.Items.Add(new(){Kind="Pawn",DefName="Mech_Scyther",X=-4,Z=-2,Rotation=3,StartDormant=true});
         doc.Items.Add(new(){Kind="Terrain",DefName="MechanoidPlatform"});
         Need(doc.Validate(catalog).Count==0,"Generic document validates against installed assets");
+        StudioOrbitalLayerChecks.CheckPlatformPreview(catalog, folder, Need);
         string json=Path.Combine(folder,"SE_TestRoom.structure.json");doc.Save(json);var loaded=StructureDocument.Load(json);
         Need(loaded.DefName==doc.DefName&&loaded.Items[1].StartDormant==true&&loaded.Items[1].Rotation==3,"Native JSON roundtrip preserves object properties");
         Need(doc.ToXml().Name.LocalName=="StructureEditor.StructureDef","Neutral XML export is not coupled to a mod");

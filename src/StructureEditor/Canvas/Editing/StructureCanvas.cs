@@ -285,6 +285,8 @@ public partial class StructureCanvas
             int quality = cellSize <= 4 ? 4 : cellSize <= 8 ? 8 : cellSize <= 16 ? 16 : 32;
             Point a = Grid(Point.Round(new(viewport.Left, viewport.Bottom))), b = Grid(Point.Round(new(viewport.Right, viewport.Top)));
             Point min = StructureIndex.Chunk(new(a.X - 1, a.Y - 1)), max = StructureIndex.Chunk(new(b.X + 1, b.Y + 1));
+            if (ShowPlatformEdges)
+                DrawPlatformEdges(g, viewport, min, StructureIndex.Chunk(new(b.X + 1, b.Y + 2)), faces: true);
             for (int z = min.Y; z <= max.Y; z++) for (int x = min.X; x <= max.X; x++)
             {
                 Point chunk = new(x, z); if (!index.TerrainChunks.ContainsKey(chunk)) continue;
@@ -295,6 +297,7 @@ public partial class StructureCanvas
                     g.DrawImageUnscaled(tile, (int)dest.X, (int)dest.Y);
                 else g.DrawImage(tile, dest);
             }
+            if (ShowPlatformEdges) DrawPlatformEdges(g, viewport, min, max, faces: false);
         }
         if (drawSolids)
         {
