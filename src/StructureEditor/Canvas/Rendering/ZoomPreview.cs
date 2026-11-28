@@ -5,8 +5,11 @@ namespace StructureEditor;
 
 public partial class StructureCanvas
 {
-    private const float ZoomPreviewOverscan = 1.85f;
-    private const int ZoomPreviewMaxSide = 1440;
+    private const float ZoomInOverscan = 1.75f;
+    private const float ZoomOutOverscan = 2.65f;
+    private const int ZoomPreviewMaxSide = 1280;
+    private const int ZoomPreviewRefreshMaxSide = 960;
+    private const float ZoomPreviewMaxDensity = 24;
     private const int ZoomSettleMilliseconds = 125;
     private readonly record struct ZoomStyle(int Layers, bool Edges, bool Vacuum,
         bool Firing, bool Explosion, bool Proximity, bool Shield, bool Dormant, Color Background, Font Font);
@@ -16,10 +19,10 @@ public partial class StructureCanvas
     private ZoomRaster zoomWithoutGrid, zoomWithGrid;
     private ZoomStyle zoomStyle;
     private Point zoomAnchor;
-    private bool zoomingView, capturingZoomPreview;
+    private bool zoomingView, zoomingOut, capturedDuringZoom, capturingZoomPreview;
     internal int ZoomPreviewBuildCount { get; private set; }
 
-    private void BeginZoomPreview(Point anchor)
+    private void BeginZoomPreview(Point anchor, bool outward)
     {
         if (Width <= 0 || Height <= 0) return;
         if (zoomSettleTimer == null)
@@ -28,6 +31,8 @@ public partial class StructureCanvas
             zoomSettleTimer.Tick += (_, _) => FinishZoomPreview();
         }
         zoomAnchor = anchor;
+        zoomingOut = outward;
+        if (!zoomingView) capturedDuringZoom = false;
         zoomingView = true;
         zoomSettleTimer.Stop();
         zoomSettleTimer.Start();
@@ -91,13 +96,17 @@ public partial class StructureCanvas
     private ZoomRaster CaptureZoomPreview(RectangleF visible, bool grid)
     {
         // Zooming out exposes more of the side farther from the cursor.
-        float padX = visible.Width * (ZoomPreviewOverscan - 1);
-        float padY = visible.Height * (ZoomPreviewOverscan - 1);
+        float overscan = zoomingOut ? ZoomOutOverscan : ZoomInOverscan;
+        float padX = visible.Width * (overscan - 1);
+        float padY = visible.Height * (overscan - 1);
         RectangleF zoomWorld = new(
             visible.X - padX * Math.Clamp(zoomAnchor.X / (float)Width, .08f, .92f),
             visible.Y - padY * Math.Clamp(zoomAnchor.Y / (float)Height, .08f, .92f),
             visible.Width + padX, visible.Height + padY);
-        float density = Math.Min(cellSize * .72f, ZoomPreviewMaxSide / Math.Max(zoomWorld.Width, zoomWorld.Height));
+        // Keep capture on the buffered terrain and overview sprite paths even when zoom starts close in.
+        int maxSide = capturedDuringZoom ? ZoomPreviewRefreshMaxSide : ZoomPreviewMaxSide;
+        float density = Math.Min(ZoomPreviewMaxDensity,
+            Math.Min(cellSize * .72f, maxSide / Math.Max(zoomWorld.Width, zoomWorld.Height)));
         int width = Math.Max(1, (int)Math.Ceiling(zoomWorld.Width * density));
         int height = Math.Max(1, (int)Math.Ceiling(zoomWorld.Height * density));
         zoomWorld.Width = width / density;
@@ -124,6 +133,7 @@ public partial class StructureCanvas
             cellSize = previousScale;
         }
         ZoomPreviewBuildCount++;
+        capturedDuringZoom = true;
         return new ZoomRaster(captured, zoomWorld);
     }
 }

@@ -479,7 +479,7 @@ public partial class StructureCanvas : Control
         if (cellSize == old) return;
         if (interactive && Document != null && Catalog != null &&
             !transaction && !panning && !rectangle && !painting && !erasing && !dragging && !boxing && !pickingMirrorAxis)
-            BeginZoomPreview(position);
+            BeginZoomPreview(position, outward: cellSize < old);
         origin = new(position.X + (origin.X - position.X) * cellSize / old, position.Y + (origin.Y - position.Y) * cellSize / old); Invalidate();
     }
     public void ZoomAtCenter(float factor, bool actualSize = false) => ZoomAt(new(Width / 2, Height / 2), actualSize ? 44 / cellSize : factor);
