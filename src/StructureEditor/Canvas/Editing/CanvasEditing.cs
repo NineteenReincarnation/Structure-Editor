@@ -83,6 +83,7 @@ public partial class StructureCanvas : Control
     }
     private void RebuildIndex()
     {
+        ClearZoomPreview();
         index = new StructureIndex(Catalog);
         if (Document != null && Catalog != null) foreach (var item in Document.Items) index.Add(item);
         removals.Clear(); solidDirty = true; exposedDeck = null; vacuumOverlay = null; roofOverlay = null;
@@ -90,12 +91,13 @@ public partial class StructureCanvas : Control
         ClearTerrainCache(); ClearPastePreview(); Invalidate();
     }
     internal (PointF Origin, float Scale) CaptureView() => (origin, cellSize);
-    internal void RestoreView(PointF position, float scale) { origin = position; cellSize = scale; Invalidate(); }
+    internal void RestoreView(PointF position, float scale) { FinishZoomPreview(); origin = position; cellSize = scale; Invalidate(); }
     public void CenterView() => CenterItems(Document?.Items.Where(i => VisibleLayers.Contains(i.Kind)));
     public void CenterSelection() => CenterItems(selection.Count > 0 ? selection : Document?.Items.Where(i => VisibleLayers.Contains(i.Kind)));
-    public void GoToOrigin() { origin = new(Width / 2f, Height / 2f); Invalidate(); }
+    public void GoToOrigin() { FinishZoomPreview(); origin = new(Width / 2f, Height / 2f); Invalidate(); }
     private void CenterItems(IEnumerable<PlacedItem> items)
     {
+        FinishZoomPreview();
         var visible = items?.ToList();
         if (visible?.Count > 0 && Catalog != null)
         {
@@ -242,6 +244,7 @@ public partial class StructureCanvas : Control
     private void BeforeEdit()
     {
         if (transaction) return;
+        FinishZoomPreview(); ClearZoomPreview();
         BeforeChange?.Invoke(); transaction = true;
     }
     private void EndGesture()
@@ -276,11 +279,16 @@ public partial class StructureCanvas : Control
         }
         if (IsWallBrush)
         {
-            if (!PaintWallAt(cell)) Hint?.Invoke("该格已占用。");
+            if (MirrorMode == SurfaceMirrorMode.EightWay)
+            {
+                if (!PaintWallOctants(cell)) Hint?.Invoke("镜像位置冲突，整组未放置。");
+            }
+            else if (!PaintWallAt(cell)) Hint?.Invoke("该格已占用。");
             return;
         }
         var item = CreateBrushPlacement(cell);
-        var next = MirrorPlacements([item]);
+        var next = MirrorPlacements([item], out bool compatible);
+        if (!compatible) { Hint?.Invoke("该建筑无法交换长宽，整组未放置。"); return; }
         if (!index.CanPlace(next, replaceSameBuildings: true))
         {
             Hint?.Invoke(MirrorMode != SurfaceMirrorMode.Off ? "镜像位置冲突，整组未放置。"
@@ -323,6 +331,7 @@ public partial class StructureCanvas : Control
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        FinishZoomPreview();
         base.OnMouseDown(e); Focus(); lastMouse = e.Location;
         if (e.Button == MouseButtons.Middle ||
             (spaceHeld || Tool == CanvasTool.Hand && !pickingMirrorAxis) && e.Button == MouseButtons.Left)
@@ -340,7 +349,7 @@ public partial class StructureCanvas : Control
             Invalidate();
             return;
         }
-        if (Tool == CanvasTool.Zoom && e.Button == MouseButtons.Left) { ZoomAt(e.Location, (InputModifiers & Keys.Alt) != 0 ? 1 / 1.2f : 1.2f); return; }
+        if (Tool == CanvasTool.Zoom && e.Button == MouseButtons.Left) { ZoomAt(e.Location, (InputModifiers & Keys.Alt) != 0 ? 1 / 1.2f : 1.2f, interactive: true); return; }
         gestureStart = lastGrid = Grid(e.Location); visited.Clear();
         if (e.Button == MouseButtons.Right)
         {
@@ -460,14 +469,21 @@ public partial class StructureCanvas : Control
     }
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        base.OnMouseWheel(e); ZoomAt(e.Location, e.Delta > 0 ? 1.15f : 1 / 1.15f);
+        base.OnMouseWheel(e);
+        if (e.Delta != 0) ZoomAt(e.Location, MathF.Pow(1.15f, e.Delta / 120f), interactive: true);
     }
-    private void ZoomAt(Point position, float factor)
+    private void ZoomAt(Point position, float factor, bool interactive = false)
     {
         float old = cellSize; cellSize = Math.Clamp(cellSize * factor, 1, 112);
+        if (!interactive) FinishZoomPreview();
+        if (cellSize == old) return;
+        if (interactive && Document != null && Catalog != null &&
+            !transaction && !panning && !rectangle && !painting && !erasing && !dragging && !boxing && !pickingMirrorAxis)
+            BeginZoomPreview(position);
         origin = new(position.X + (origin.X - position.X) * cellSize / old, position.Y + (origin.Y - position.Y) * cellSize / old); Invalidate();
     }
     public void ZoomAtCenter(float factor, bool actualSize = false) => ZoomAt(new(Width / 2, Height / 2), actualSize ? 44 / cellSize : factor);
+    internal void ZoomBy(float factor) => ZoomAt(new(Width / 2, Height / 2), factor, interactive: true);
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Space) { spaceHeld = true; RefreshToolCursor(); e.Handled = true; }
@@ -568,16 +584,17 @@ public partial class StructureCanvas : Control
     {
         var copies = items.Select(i => i.Copy()).ToList(); Tool = CanvasTool.Place; stamp = copies; ClearSelection(); ToolChanged?.Invoke(); Invalidate();
     }
-    private List<PlacedItem> StampAt(Point cell) => MirrorPlacements(stamp.Select(i =>
+    private List<PlacedItem> StampAt(Point cell, out bool compatible) => MirrorPlacements(stamp.Select(i =>
     {
         var copy = i.Copy();
         copy.X += cell.X; copy.Z += cell.Y;
         return copy;
-    }).ToList());
+    }).ToList(), out compatible);
     public bool PlaceStamp(Point cell)
     {
         if (!HasStamp) return false;
-        var next = StampAt(cell);
+        var next = StampAt(cell, out bool compatible);
+        if (!compatible) { Hint?.Invoke("粘贴内容含无法交换长宽的建筑，整组未放置。"); return false; }
         if (!index.CanPlace(next, replaceTerrain: true, replaceSameBuildings: true)) { Hint?.Invoke("粘贴位置冲突，未放置。"); return false; }
         // Validate the entire stamp first, then replace whole old buildings in one undo step.
         foreach (var oldBuilding in index.ReplacedBuildings(next)) RemoveItem(oldBuilding);

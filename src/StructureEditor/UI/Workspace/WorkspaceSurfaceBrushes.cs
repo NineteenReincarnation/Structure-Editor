@@ -19,7 +19,8 @@ public partial class MainForm
     private static readonly (SurfaceMirrorMode Mode, string Label)[] SurfaceMirrorChoices =
     [
         (SurfaceMirrorMode.Off, "关闭"), (SurfaceMirrorMode.LeftRight, "左右对称"),
-        (SurfaceMirrorMode.UpDown, "上下对称"), (SurfaceMirrorMode.FourWay, "四向对称")
+        (SurfaceMirrorMode.UpDown, "上下对称"), (SurfaceMirrorMode.FourWay, "四向对称"),
+        (SurfaceMirrorMode.EightWay, "八象对称")
     ];
 
     private static string SurfaceMirrorLabel(SurfaceMirrorMode mode) =>

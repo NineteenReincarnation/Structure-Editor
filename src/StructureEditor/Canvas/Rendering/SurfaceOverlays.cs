@@ -97,6 +97,11 @@ public partial class StructureCanvas
             graphics.DrawLine(guide, cross.X, 0, cross.X, Height);
         if (mode.HasFlag(SurfaceMirrorMode.UpDown) && cross.Y >= viewport.Top - 1 && cross.Y <= viewport.Bottom + 1)
             graphics.DrawLine(guide, 0, cross.Y, Width, cross.Y);
+        if (mode == SurfaceMirrorMode.EightWay)
+        {
+            graphics.DrawLine(guide, 0, cross.Y - cross.X, Width, cross.Y + Width - cross.X);
+            graphics.DrawLine(guide, 0, cross.Y + cross.X, Width, cross.Y - Width + cross.X);
+        }
     }
 
     private void FillSurfaceStrips(Graphics graphics, IEnumerable<Rectangle> strips, RectangleF viewport, Brush brush)

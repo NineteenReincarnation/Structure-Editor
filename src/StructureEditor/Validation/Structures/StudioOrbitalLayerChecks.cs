@@ -187,9 +187,9 @@ internal static class StudioOrbitalLayerChecks
     private static void CheckMirroredStrokes(Catalog catalog, CatalogItem floor)
     {
         foreach (CanvasTool tool in new[] { CanvasTool.Rectangle, CanvasTool.EllipseOutline, CanvasTool.Checkerboard })
-            foreach (SurfaceMirrorMode mode in new[] { SurfaceMirrorMode.LeftRight, SurfaceMirrorMode.UpDown, SurfaceMirrorMode.FourWay })
+            foreach (SurfaceMirrorMode mode in new[] { SurfaceMirrorMode.LeftRight, SurfaceMirrorMode.UpDown, SurfaceMirrorMode.FourWay, SurfaceMirrorMode.EightWay })
             {
-                var mirror = new SurfaceMirror(mode, new(1, -2));
+                var mirror = new SurfaceMirror(mode, mode == SurfaceMirrorMode.EightWay ? new(1, -1) : new(1, -2));
                 var original = SurfaceStroke.Build(tool, new(-3, -3), new(4, 1));
                 var source = Cells(original);
                 var expected = source.Concat(mirror.Reflections().SelectMany(reflection =>

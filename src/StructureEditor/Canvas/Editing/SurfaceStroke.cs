@@ -6,6 +6,7 @@ internal sealed record SurfaceStroke(Rectangle Bounds, IReadOnlyList<Rectangle> 
     internal bool Alternating { get; init; }
     internal IReadOnlyList<Rectangle> MirrorFrames { get; init; } = [];
     internal IReadOnlyList<Rectangle> AlternatingRuns { get; init; }
+    internal SurfaceStroke OctantSource { get; init; }
     internal const int MaxCells = 262144;
     private const int MaxDimension = 2048;
 

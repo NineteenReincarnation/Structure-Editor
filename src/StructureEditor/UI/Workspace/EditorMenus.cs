@@ -51,7 +51,11 @@ public partial class MainForm
             addMarker.Enabled = canvas.Document != null && canvas.Catalog != null;
             renameMarker.Enabled = canvas.Selected?.Kind == "Marker" && canvas.Selection.Count == 1;
         };
-        AddMenuAction(view, "适合窗口", canvas.CenterView, Keys.Control | Keys.D0); AddMenuAction(view, "实际大小（100%）", () => canvas.ZoomAtCenter(1, true), Keys.Control | Keys.D1); AddMenuAction(view, "放大", () => canvas.ZoomAtCenter(1.2f), Keys.Control | Keys.Oemplus); AddMenuAction(view, "缩小", () => canvas.ZoomAtCenter(1 / 1.2f), Keys.Control | Keys.OemMinus); AddMenuAction(view, "显示 / 隐藏网格", () => { canvas.ShowGrid = !canvas.ShowGrid; canvas.Invalidate(); }, Keys.G);
+        AddMenuAction(view, "适合窗口", canvas.CenterView, Keys.Control | Keys.D0);
+        AddMenuAction(view, "实际大小（100%）", () => canvas.ZoomAtCenter(1, true), Keys.Control | Keys.D1);
+        AddMenuAction(view, "放大", () => canvas.ZoomBy(1.2f), Keys.Control | Keys.Oemplus);
+        AddMenuAction(view, "缩小", () => canvas.ZoomBy(1 / 1.2f), Keys.Control | Keys.OemMinus);
+        AddMenuAction(view, "显示 / 隐藏网格", () => { canvas.ShowGrid = !canvas.ShowGrid; canvas.Invalidate(); }, Keys.G);
         AddMenuAction(window, "结构编辑", () => SelectPrimaryWorkspace(false), Keys.Control | Keys.Shift | Keys.D1);
         AddMenuAction(window, "袭击设置", () => SelectPrimaryWorkspace(true), Keys.Control | Keys.Shift | Keys.D2);
         window.DropDownItems.Add(new ToolStripSeparator());

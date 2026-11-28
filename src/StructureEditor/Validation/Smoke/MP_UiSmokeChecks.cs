@@ -12,6 +12,7 @@ internal static class MP_UiSmokeChecks
                 MP_EditorRegressionChecks.Run();
                 StudioOrbitalLayerChecks.Run();
                 StudioItemMirrorChecks.Run();
+                StudioZoomPreviewChecks.Run();
                 StudioRaidWealthChecks.Run();
                 TurretFiringChecks.Run();
                 if (Math.Abs(MP_Motion.EaseOut(0f)) > 0.00001f ||

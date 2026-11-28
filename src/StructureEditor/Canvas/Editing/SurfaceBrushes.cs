@@ -22,9 +22,10 @@ public partial class StructureCanvas
 
     internal void SetMirrorMode(SurfaceMirrorMode mode)
     {
-        if (mode != SurfaceMirrorMode.Off && !mirrorAxisSet) CenterMirrorOnLayout();
         surfaceMirror = surfaceMirror with { Mode = mode };
-        RefreshSurfaceMirror();
+        if (mode != SurfaceMirrorMode.Off && !mirrorAxisSet) CenterMirrorOnLayout();
+        else if (mirrorAxisSet) SetMirrorAxis(surfaceMirror.Axis);
+        else RefreshSurfaceMirror();
     }
 
     internal void CenterMirrorOnLayout()
@@ -49,18 +50,31 @@ public partial class StructureCanvas
         EndGesture();
         pickingMirrorAxis = true;
         Cursor = Cursors.Cross;
-        Hint?.Invoke("点击格中心或格线设置镜像轴心 · Esc 取消");
+        Hint?.Invoke(MirrorMode == SurfaceMirrorMode.EightWay
+            ? "点击格中心或四格交点设置八象轴心 · Esc 取消"
+            : "点击格中心或格线设置镜像轴心 · Esc 取消");
         Invalidate();
     }
 
     private Point MirrorAxisAt(Point client) =>
-        new((int)Math.Round(2 * (client.X - origin.X) / cellSize),
-            (int)Math.Round(2 * (origin.Y - client.Y) / cellSize));
+        SnapMirrorAxis(2 * (client.X - origin.X) / cellSize, 2 * (origin.Y - client.Y) / cellSize);
+
+    private Point SnapMirrorAxis(double x, double z)
+    {
+        Point nearest = new((int)Math.Round(x), (int)Math.Round(z));
+        if (MirrorMode == SurfaceMirrorMode.EightWay && ((nearest.X ^ nearest.Y) & 1) != 0)
+        {
+            if (Math.Abs(x - nearest.X) > Math.Abs(z - nearest.Y))
+                nearest.X += x > nearest.X ? 1 : -1;
+            else nearest.Y += z > nearest.Y ? 1 : -1;
+        }
+        return nearest;
+    }
 
     private void SetMirrorAxis(Point axis)
     {
         mirrorAxisSet = true;
-        surfaceMirror = surfaceMirror with { Axis = axis };
+        surfaceMirror = surfaceMirror with { Axis = SnapMirrorAxis(axis.X, axis.Y) };
         RefreshSurfaceMirror();
     }
 
@@ -89,6 +103,7 @@ public partial class StructureCanvas
         if (erasing || Tool != CanvasTool.Place || !CanUseGridBrush)
         { PaintAt(point); return; }
         PaintGridTip(point);
+        if (IsWallBrush && MirrorMode == SurfaceMirrorMode.EightWay) return;
         if (MirrorMode != SurfaceMirrorMode.Off)
             foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
                 PaintGridTip(surfaceMirror.Reflect(point, reflection));
@@ -133,16 +148,42 @@ public partial class StructureCanvas
         return existing.Kind == "Building" && existing.DefName == Brush.DefName;
     }
 
-    private bool PaintWallAt(Point cell)
+    private bool PaintWallAt(Point cell, int? rotation = null)
     {
         if (!CanPaintWallCell(cell, out var existing)) return false;
         var item = CreateBrushPlacement(cell);
+        if (rotation.HasValue) item.Rotation = rotation.Value;
         if (existing != null)
         {
             if (SamePlacement(existing, item)) return true;
             RemoveItem(existing);
         }
         AddItem(item);
+        return true;
+    }
+
+    private bool PaintWallOctants(Point cell)
+    {
+        Span<Point> targets = stackalloc Point[8];
+        Span<int> rotations = stackalloc int[8];
+        targets[0] = cell;
+        rotations[0] = BrushRotation;
+        int count = 1;
+        foreach (var reflection in surfaceMirror.Reflections())
+        {
+            Point target = surfaceMirror.Reflect(cell, reflection);
+            if (targets[..count].Contains(target)) continue;
+            targets[count] = target;
+            rotations[count++] = Brush.Rotatable ? SurfaceMirror.ReflectRotation(BrushRotation, reflection) : BrushRotation;
+        }
+        bool valid = true;
+        foreach (Point target in targets[..count])
+        {
+            visited.Add(target);
+            valid &= CanPaintWallCell(target, out _);
+        }
+        if (!valid) return false;
+        for (int i = 0; i < count; i++) PaintWallAt(targets[i], rotations[i]);
         return true;
     }
 
@@ -153,11 +194,17 @@ public partial class StructureCanvas
         if (IsWallBrush)
         {
             int blocked = 0;
-            foreach (Rectangle strip in stroke.Alternating ? stroke.CheckedStrips(surfaceMirror.PaintBounds(stroke)) : stroke.Strips)
+            var source = stroke.OctantSource ?? stroke;
+            foreach (Rectangle strip in source.Alternating ? source.CheckedStrips(surfaceMirror.PaintBounds(source)) : source.Strips)
                 for (int y = strip.Top; y < strip.Bottom; y++)
                     for (int x = strip.Left; x < strip.Right; x++)
-                        if (!PaintWallAt(new(x, y))) blocked++;
-            if (blocked != 0) Hint?.Invoke($"已跳过 {blocked:N0} 个占用格。");
+                    {
+                        Point cell = new(x, y);
+                        if (stroke.OctantSource == null ? !PaintWallAt(cell) : visited.Add(cell) && !PaintWallOctants(cell))
+                            blocked++;
+                    }
+            if (blocked != 0) Hint?.Invoke(stroke.OctantSource == null ? $"已跳过 {blocked:N0} 个占用格。"
+                : $"已跳过 {blocked:N0} 组有冲突的镜像位置。");
             return;
         }
         var cells = SurfaceCells;
@@ -229,7 +276,14 @@ public partial class StructureCanvas
         }
         if (wall)
         {
-            foreach (Point cell in pending) PaintWallAt(cell);
+            if (MirrorMode == SurfaceMirrorMode.EightWay)
+            {
+                int blocked = 0;
+                for (int i = 0; i < originalCount; i++)
+                    if (visited.Add(pending[i]) && !PaintWallOctants(pending[i])) blocked++;
+                if (blocked != 0) Hint?.Invoke($"已跳过 {blocked:N0} 组有冲突的镜像位置。");
+            }
+            else foreach (Point cell in pending) PaintWallAt(cell);
         }
         else
         {

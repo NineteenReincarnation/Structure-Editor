@@ -104,6 +104,52 @@ internal static class StudioItemMirrorChecks
         canvas.EraseDrag(new(1, 0), Point.Empty);
         Require(canvas.Document.Items.Count == 2 && canvas.Document.Items.All(item => item.Kind == "Terrain"),
             "An erase gesture crossing its own mirrored result must leave the lower layer intact.");
+        CheckEightWay(canvas, catalog, turret);
+    }
+
+    private static void CheckEightWay(CheckCanvas canvas, Catalog catalog, CatalogItem turret)
+    {
+        var wall = new CatalogItem { Kind = "Building", DefName = "RotatableWall", IsWall = true, Rotatable = true };
+        var fixedTurret = new CatalogItem { Kind = "Building", DefName = "FixedTurret", Width = 2, Height = 3, Rotatable = false };
+        catalog.Items.AddRange([wall, fixedTurret]);
+        canvas.Document = new();
+        canvas.SetMirrorMode(SurfaceMirrorMode.EightWay);
+        canvas.RestoreMirrorAxis(new(1, 0));
+        Require(canvas.MirrorAxis is Point snapped && ((snapped.X ^ snapped.Y) & 1) == 0,
+            "Octant mode must snap to a center that maps cell centers to cell centers.");
+        canvas.RestoreMirrorAxis(Point.Empty);
+        canvas.Tool = CanvasTool.Place;
+        canvas.Brush = turret;
+        canvas.ClickCell(new(6, 3));
+        var diagonal = new Rectangle(2, 6, 3, 2);
+        Require(canvas.Document.Items.Count == 8 && canvas.Document.Items.Any(item =>
+            item.Rotation == 1 && StructureDocument.Footprint(item, catalog) == diagonal),
+            "Octant placement must create eight distinct turrets and transpose footprint and facing.");
+        canvas.ClickCell(diagonal.Location, MouseButtons.Right);
+        Require(canvas.Document.Items.Count == 0, "Erasing a diagonal counterpart must remove the whole octant orbit.");
+
+        canvas.Brush = fixedTurret;
+        canvas.ClickCell(new(6, 3));
+        Require(canvas.Document.Items.Count == 0, "A fixed rectangular asset cannot partially place an octant orbit.");
+        canvas.Brush = wall;
+        canvas.PaintRectangle(new Rectangle(5, 2, 1, 1));
+        Require(canvas.Document.Items.Count == 8 && canvas.Document.Items.Any(item =>
+            item.X == 2 && item.Z == 5 && item.Rotation == 1), "The wall brush must reflect the facing of directional walls.");
+        canvas.Brush = catalog.Find("Terrain", "Deck");
+        canvas.ClickCell(new(4, 4));
+        Require(canvas.Document.Items.Count(item => item.Kind == "Terrain") == 4,
+            "Objects directly on a diagonal should share their coinciding copies.");
+
+        canvas.Document = new();
+        canvas.SetStamp([
+            new() { Kind = "Marker", DefName = "Dock", X = 6, Z = 3 },
+            new() { Kind = "Marker", DefName = "Dock.Facing", X = 6, Z = 4 }
+        ]);
+        Require(canvas.PlaceStamp(Point.Empty) && canvas.Document.Items.Count == 16 &&
+            canvas.Document.Items.Any(item => item.DefName == "Dock.MirrorDiagonal.Facing" && item.X == 4 && item.Z == 6),
+            "Octant paste must retain distinct paired and correctly oriented markers.");
+        canvas.DeleteSelected();
+        Require(canvas.Document.Items.Count == 0, "Deleting a stamp must clean up all octant marker names.");
     }
 
     private static void Require(bool condition, string message)

@@ -2,27 +2,24 @@ namespace StructureEditor;
 
 public partial class StructureCanvas
 {
-    private PlacedItem ReflectItem(PlacedItem item, SurfaceMirrorMode reflection)
+    private PlacedItem ReflectItem(PlacedItem item, SurfaceMirrorMode reflection, out bool fits)
     {
         var copy = item.Copy();
         if (item.Kind == "Pawn" || item.Kind == "Building" && Catalog.Find(item.Kind, item.DefName)?.Rotatable != false)
-        {
-            int rotation = item.Rotation;
-            if (reflection.HasFlag(SurfaceMirrorMode.LeftRight)) rotation = -rotation;
-            if (reflection.HasFlag(SurfaceMirrorMode.UpDown)) rotation = 2 - rotation;
-            copy.Rotation = (rotation + 4) % 4;
-        }
+            copy.Rotation = SurfaceMirror.ReflectRotation(item.Rotation, reflection);
 
         Rectangle target = surfaceMirror.Reflect(StructureDocument.Footprint(item, Catalog), reflection);
         copy.X = copy.Z = 0;
         Rectangle offset = StructureDocument.Footprint(copy, Catalog);
+        fits = target.Size == offset.Size;
         copy.X = target.X - offset.X;
         copy.Z = target.Y - offset.Y;
         return copy;
     }
 
-    private List<PlacedItem> MirrorPlacements(List<PlacedItem> source)
+    private List<PlacedItem> MirrorPlacements(List<PlacedItem> source, out bool compatible)
     {
+        compatible = true;
         if (MirrorMode == SurfaceMirrorMode.Off) return source;
         var result = new List<PlacedItem>(source);
         var footprints = source.Where(item => item.Kind != "Marker")
@@ -42,16 +39,16 @@ public partial class StructureCanvas
         foreach (SurfaceMirrorMode reflection in surfaceMirror.Reflections())
             foreach (var item in source)
             {
-                var copy = ReflectItem(item, reflection);
+                var copy = ReflectItem(item, reflection, out bool fits);
+                compatible &= fits;
                 if (item.Kind == "Marker")
                 {
                     if (string.IsNullOrWhiteSpace(item.DefName)) continue;
                     Point? partner = PartnerCell(item);
                     if (partner.HasValue) partner = surfaceMirror.Reflect(partner.Value, reflection);
                     if (!markerCopies.Add((item.DefName, new(copy.X, copy.Z), partner))) continue;
-                    string suffix = reflection == SurfaceMirrorMode.FourWay ? ".MirrorXZ"
-                        : reflection == SurfaceMirrorMode.LeftRight ? ".MirrorX" : ".MirrorZ";
-                    copy.DefName = MarkerBase(item.DefName) + suffix + (IsFacingMarker(item.DefName) ? ".Facing" : "");
+                    copy.DefName = MarkerBase(item.DefName) + MirrorMarkerSuffixes[(int)reflection] +
+                        (IsFacingMarker(item.DefName) ? ".Facing" : "");
                 }
                 else
                 {
@@ -70,12 +67,17 @@ public partial class StructureCanvas
 
     private static bool IsFacingMarker(string name) => name.EndsWith(".Facing", StringComparison.OrdinalIgnoreCase);
     private static string MarkerBase(string name) => IsFacingMarker(name) ? name[..^7] : name;
+    private static readonly string[] MirrorMarkerSuffixes =
+        ["", ".MirrorX", ".MirrorZ", ".MirrorXZ", ".MirrorDiagonal", ".Rotate270", ".Rotate90", ".MirrorAntiDiagonal"];
 
     private static string MarkerFamily(string name)
     {
         string root = MarkerBase(name);
-        foreach (string suffix in new[] { ".MirrorXZ", ".MirrorX", ".MirrorZ" })
+        for (int i = 1; i < MirrorMarkerSuffixes.Length; i++)
+        {
+            string suffix = MirrorMarkerSuffixes[i];
             if (root.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return root[..^suffix.Length];
+        }
         return root;
     }
 

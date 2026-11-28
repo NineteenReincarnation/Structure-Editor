@@ -1,28 +1,63 @@
 namespace StructureEditor;
 
 [Flags]
-internal enum SurfaceMirrorMode { Off = 0, LeftRight = 1, UpDown = 2, FourWay = LeftRight | UpDown }
+internal enum SurfaceMirrorMode
+{
+    Off = 0, LeftRight = 1, UpDown = 2, FourWay = LeftRight | UpDown,
+    SwapAxes = 4, EightWay = FourWay | SwapAxes
+}
 
 // Twice the axis coordinate keeps reflections exact through cells and between cells.
 internal readonly record struct SurfaceMirror(SurfaceMirrorMode Mode, Point Axis)
 {
     private readonly record struct Row(int Y, int Phase, int Left, int Right);
+    private static readonly SurfaceMirrorMode[] Horizontal = [SurfaceMirrorMode.LeftRight];
+    private static readonly SurfaceMirrorMode[] Vertical = [SurfaceMirrorMode.UpDown];
+    private static readonly SurfaceMirrorMode[] Orthogonal =
+        [SurfaceMirrorMode.LeftRight, SurfaceMirrorMode.UpDown, SurfaceMirrorMode.FourWay];
+    private static readonly SurfaceMirrorMode[] Octants =
+    [
+        .. Orthogonal, SurfaceMirrorMode.SwapAxes, SurfaceMirrorMode.SwapAxes | SurfaceMirrorMode.LeftRight,
+        SurfaceMirrorMode.SwapAxes | SurfaceMirrorMode.UpDown, SurfaceMirrorMode.EightWay
+    ];
 
-    internal IEnumerable<SurfaceMirrorMode> Reflections()
+    internal IReadOnlyList<SurfaceMirrorMode> Reflections() => Mode switch
     {
-        if (Mode.HasFlag(SurfaceMirrorMode.LeftRight)) yield return SurfaceMirrorMode.LeftRight;
-        if (Mode.HasFlag(SurfaceMirrorMode.UpDown)) yield return SurfaceMirrorMode.UpDown;
-        if (Mode == SurfaceMirrorMode.FourWay) yield return SurfaceMirrorMode.FourWay;
+        SurfaceMirrorMode.LeftRight => Horizontal,
+        SurfaceMirrorMode.UpDown => Vertical,
+        SurfaceMirrorMode.FourWay => Orthogonal,
+        SurfaceMirrorMode.EightWay => Octants,
+        _ => []
+    };
+
+    internal Point Reflect(Point cell, SurfaceMirrorMode mode)
+    {
+        if ((mode & SurfaceMirrorMode.SwapAxes) != 0)
+        {
+            // Diagonal symmetry requires a center on a tile or on a tile intersection.
+            int delta = (int)(((long)Axis.X - Axis.Y) / 2);
+            cell = new(cell.Y + delta, cell.X - delta);
+        }
+        if ((mode & SurfaceMirrorMode.LeftRight) != 0) cell.X = Axis.X - cell.X;
+        if ((mode & SurfaceMirrorMode.UpDown) != 0) cell.Y = Axis.Y - cell.Y;
+        return cell;
     }
 
-    internal Point Reflect(Point cell, SurfaceMirrorMode mode) =>
-        new(mode.HasFlag(SurfaceMirrorMode.LeftRight) ? Axis.X - cell.X : cell.X,
-            mode.HasFlag(SurfaceMirrorMode.UpDown) ? Axis.Y - cell.Y : cell.Y);
+    internal Rectangle Reflect(Rectangle bounds, SurfaceMirrorMode mode)
+    {
+        var first = Reflect(bounds.Location, mode);
+        var last = Reflect(new Point(bounds.Right - 1, bounds.Bottom - 1), mode);
+        return Rectangle.FromLTRB(Math.Min(first.X, last.X), Math.Min(first.Y, last.Y),
+            Math.Max(first.X, last.X) + 1, Math.Max(first.Y, last.Y) + 1);
+    }
 
-    internal Rectangle Reflect(Rectangle bounds, SurfaceMirrorMode mode) =>
-        new(mode.HasFlag(SurfaceMirrorMode.LeftRight) ? Axis.X - (bounds.Right - 1) : bounds.Left,
-            mode.HasFlag(SurfaceMirrorMode.UpDown) ? Axis.Y - (bounds.Bottom - 1) : bounds.Top,
-            bounds.Width, bounds.Height);
+    internal static int ReflectRotation(int rotation, SurfaceMirrorMode mode)
+    {
+        if ((mode & SurfaceMirrorMode.SwapAxes) != 0) rotation = 1 - rotation;
+        if ((mode & SurfaceMirrorMode.LeftRight) != 0) rotation = -rotation;
+        if ((mode & SurfaceMirrorMode.UpDown) != 0) rotation = 2 - rotation;
+        return rotation & 3;
+    }
 
     internal SurfaceStroke Expand(SurfaceStroke stroke)
     {
@@ -76,7 +111,8 @@ internal readonly record struct SurfaceMirror(SurfaceMirrorMode Mode, Point Axis
         {
             Alternating = stroke.Alternating,
             AlternatingRuns = stroke.Alternating ? strips : null,
-            MirrorFrames = frames
+            MirrorFrames = frames,
+            OctantSource = Mode == SurfaceMirrorMode.EightWay ? stroke : null
         };
     }
 

@@ -45,15 +45,21 @@ public partial class StructureCanvas
     {
         if (!AsyncTextures || exportingPreview) return Catalog.Textures?.Get(path, rotation);
         var texture = Catalog.Textures?.Request(path, rotation);
-        if (texture == null && !string.IsNullOrWhiteSpace(path)) waiting?.Add((path, rotation));
+        if (texture == null && !string.IsNullOrWhiteSpace(path))
+        {
+            waiting?.Add((path, rotation));
+            if (capturingZoomPreview) zoomTextureRequests.Add((path, rotation));
+        }
         return texture;
     }
-    public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); Invalidate(); }
+    public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); ClearZoomPreview(); Invalidate(); }
     internal void ApplyDecodedTextures()
     {
         if (Catalog?.Textures is { } textures)
         {
-            if (terrainTextureRequests.Any(textures.IsReady)) ClearTerrainCache();
+            bool terrainChanged = terrainTextureRequests.Any(textures.IsReady);
+            if (terrainChanged) ClearTerrainCache();
+            if (terrainChanged || zoomTextureRequests.Any(textures.IsReady)) ClearZoomPreview();
             if (pasteTextureRequests.Any(textures.IsReady)) ClearPastePreview();
         }
         Invalidate();
@@ -79,34 +85,8 @@ public partial class StructureCanvas
         base.OnPaint(e); Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.None; g.InterpolationMode = InterpolationMode.Bilinear;
         if (Catalog == null || Document == null) return;
-        DrawScene(g, e.ClipRectangle, drawSolids: false);
-        if (ShowGrid && cellSize >= 12)
-        {
-            using Pen minor = new(Color.FromArgb(32, MP_StudioTheme.Text));
-            int minX = (int)Math.Floor(-origin.X / cellSize) - 1, maxX = (int)Math.Ceiling((Width - origin.X) / cellSize) + 1;
-            int minZ = (int)Math.Floor((origin.Y - Height) / cellSize) - 1, maxZ = (int)Math.Ceiling(origin.Y / cellSize) + 1;
-            for (int x = minX; x <= maxX; x++) { float sx = Screen(x + .5f, 0).X; g.DrawLine(minor, sx, 0, sx, Height); }
-            for (int z = minZ; z <= maxZ; z++) { float sy = Screen(0, z + .5f).Y; g.DrawLine(minor, 0, sy, Width, sy); }
-            using Pen axis = new(Color.FromArgb(70, MP_StudioTheme.Text));
-            g.DrawLine(axis, origin.X, 0, origin.X, Height); g.DrawLine(axis, 0, origin.Y, Width, origin.Y);
-        }
-        DrawSolids(g, e.ClipRectangle);
-        if (ShowVacuumPreview) DrawVacuumPreview(g, e.ClipRectangle);
-        if (ShowTurretExplosionRanges && VisibleLayers.Contains("Building"))
-            foreach (var item in solids)
-                if (!removals.Contains(item)) DrawTurretExplosionRange(g, item, e.ClipRectangle);
-        if (VisibleLayers.Contains("Building"))
-        {
-            if (ShowTurretFiringRanges)
-                foreach (var item in solids)
-                    if (!removals.Contains(item)) DrawTurretFiringRange(g, item, e.ClipRectangle);
-            if (ShowProximityRanges)
-                foreach (var item in solids)
-                    if (!removals.Contains(item)) DrawProximityRange(g, item, e.ClipRectangle);
-            if (ShowShieldRanges)
-                foreach (var item in solids)
-                    if (!removals.Contains(item)) DrawShieldRange(g, item, e.ClipRectangle);
-        }
+        bool zoomPreviewDrawn = DrawZoomPreview(g, e.ClipRectangle);
+        if (!zoomPreviewDrawn) DrawCanvasBase(g, e.ClipRectangle, ShowGrid && cellSize >= 12);
         if (selection.Count > 0)
         {
             using Pen highlight = new(Color.FromArgb(255, 211, 115), 2);
@@ -115,7 +95,7 @@ public partial class StructureCanvas
             else { var r = ScreenRect(BoundsFor(selection)); g.DrawRectangle(highlight, r.X, r.Y, r.Width, r.Height); }
         }
         DrawSurfaceMirrorAxes(g, e.ClipRectangle);
-        if (pickingMirrorAxis) return;
+        if (pickingMirrorAxis || zoomPreviewDrawn) return;
         if (rectangle)
         {
             DrawSurfaceStrokePreview(g, GetDragStroke(Grid(lastMouse)), e.ClipRectangle);
@@ -143,7 +123,8 @@ public partial class StructureCanvas
             }
             else if (HasStamp)
             {
-                var items = StampAt(p); bool valid = index.CanPlace(items, replaceTerrain: true, replaceSameBuildings: true);
+                var items = StampAt(p, out bool compatible);
+                bool valid = compatible && index.CanPlace(items, replaceTerrain: true, replaceSameBuildings: true);
                 if (MirrorMode == SurfaceMirrorMode.Off) DrawPasteContents(g, p, e.ClipRectangle);
                 else
                 {
@@ -190,8 +171,8 @@ public partial class StructureCanvas
             }
             else if (Tool == CanvasTool.Place && Brush != null && VisibleLayers.Contains(Brush.Kind))
             {
-                var placements = MirrorPlacements([CreateBrushPlacement(p)]);
-                bool valid = index.CanPlace(placements, replaceSameBuildings: true);
+                var placements = MirrorPlacements([CreateBrushPlacement(p)], out bool compatible);
+                bool valid = compatible && index.CanPlace(placements, replaceSameBuildings: true);
                 using SolidBrush tint = new(Color.FromArgb(55, valid ? Color.LightGreen : Color.IndianRed));
                 foreach (var ghost in placements)
                 {
@@ -206,6 +187,39 @@ public partial class StructureCanvas
             }
         }
     }
+    private void DrawCanvasBase(Graphics g, Rectangle viewport, bool grid)
+    {
+        DrawScene(g, viewport, drawSolids: false);
+        if (grid)
+        {
+            using Pen minor = new(Color.FromArgb(32, MP_StudioTheme.Text));
+            int minX = (int)Math.Floor((viewport.Left - origin.X) / cellSize) - 1;
+            int maxX = (int)Math.Ceiling((viewport.Right - origin.X) / cellSize) + 1;
+            int minZ = (int)Math.Floor((origin.Y - viewport.Bottom) / cellSize) - 1;
+            int maxZ = (int)Math.Ceiling((origin.Y - viewport.Top) / cellSize) + 1;
+            for (int x = minX; x <= maxX; x++) { float sx = Screen(x + .5f, 0).X; g.DrawLine(minor, sx, viewport.Top, sx, viewport.Bottom); }
+            for (int z = minZ; z <= maxZ; z++) { float sy = Screen(0, z + .5f).Y; g.DrawLine(minor, viewport.Left, sy, viewport.Right, sy); }
+            using Pen axis = new(Color.FromArgb(70, MP_StudioTheme.Text));
+            g.DrawLine(axis, origin.X, viewport.Top, origin.X, viewport.Bottom);
+            g.DrawLine(axis, viewport.Left, origin.Y, viewport.Right, origin.Y);
+        }
+        DrawSolids(g, viewport);
+        if (ShowVacuumPreview) DrawVacuumPreview(g, viewport);
+        if (!VisibleLayers.Contains("Building")) return;
+        if (ShowTurretExplosionRanges)
+            foreach (var item in solids)
+                if (!removals.Contains(item)) DrawTurretExplosionRange(g, item, viewport);
+        if (ShowTurretFiringRanges)
+            foreach (var item in solids)
+                if (!removals.Contains(item)) DrawTurretFiringRange(g, item, viewport);
+        if (ShowProximityRanges)
+            foreach (var item in solids)
+                if (!removals.Contains(item)) DrawProximityRange(g, item, viewport);
+        if (ShowShieldRanges)
+            foreach (var item in solids)
+                if (!removals.Contains(item)) DrawShieldRange(g, item, viewport);
+    }
+
     private void DrawTurretExplosionRange(Graphics g, PlacedItem item, RectangleF viewport, bool preview = false)
     {
         if (item.Kind != "Building") return;
@@ -468,7 +482,11 @@ public partial class StructureCanvas
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { ClearTerrainCache(); ClearPastePreview(); ClearOverviewSprites(); }
+        if (disposing)
+        {
+            zoomSettleTimer?.Dispose();
+            ClearZoomPreview(); ClearTerrainCache(); ClearPastePreview(); ClearOverviewSprites();
+        }
         base.Dispose(disposing);
     }
 }
