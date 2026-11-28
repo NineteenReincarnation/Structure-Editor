@@ -75,6 +75,6 @@ public partial class MainForm
     private void RememberDocument(string path)
     {
         Program.Paths.LastDocument=path;Program.Paths.LastDefinition=document.DefName;Program.Paths.RecentDocuments.RemoveAll(p=>p.Equals(path,StringComparison.OrdinalIgnoreCase));Program.Paths.RecentDocuments.Insert(0,path);
-        Program.Paths.RecentDocuments=Program.Paths.RecentDocuments.Take(12).ToList();Program.SavePaths();
+        Program.Paths.RecentDocuments=Program.Paths.RecentDocuments.Take(12).ToList();
     }
 }

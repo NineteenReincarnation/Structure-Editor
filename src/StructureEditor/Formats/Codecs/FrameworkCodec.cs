@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 
 namespace StructureEditor;
@@ -5,6 +6,10 @@ namespace StructureEditor;
 internal static class FrameworkCodec
 {
     public const string PackageId = "nineteenreincarnation.structureframework";
+    private static readonly string[] EntryFields =
+        ["id", "symbol", "thingDef", "stuffDef", "pawnKind", "terrainDef", "roofDef", "position", "rotation", "stackCount", "modifiers"];
+    private static readonly (string Kind, string Field)[] EntryKinds =
+        [("Building", "thingDef"), ("Pawn", "pawnKind"), ("Terrain", "terrainDef"), ("Roof", "roofDef")];
     internal static bool UsesMpDormancy(StructureDocument doc, Catalog catalog, PlacedItem item) =>
         item.Kind is "Building" or "Pawn" && catalog?.Find(item.Kind,item.DefName)?.CanBeDormant == true
         && (doc.StartDormant || item.StartDormant.HasValue);
@@ -62,12 +67,12 @@ internal static class FrameworkCodec
         Point Rotate(Point p,int rot)=> (rot%4) switch{1=>new(p.Y,-p.X),2=>new(-p.X,-p.Y),3=>new(-p.Y,p.X),_=>p};
         void Add(XElement entry,Point local,Point offset,int rotation)
         {
-            CheckFields(entry,"id","symbol","thingDef","stuffDef","pawnKind","terrainDef","roofDef","position","rotation","stackCount","modifiers");
+            CheckFields(entry, EntryFields);
             if(entry.Element("id")!=null)throw new InvalidDataException("此对象含命名标识；当前编辑器不能保留标识，未导入以避免丢失数据。");
             int authoredRotation=(int?)entry.Element("rotation")??0;
             if(authoredRotation<0||authoredRotation>3)throw new InvalidDataException("旋转值必须为 0～3。");
-            Point pos=Rotate(local,rotation);pos.Offset(offset);int rot=((int?)entry.Element("rotation")??0)+rotation;
-            foreach(var(kind,field)in new[]{("Building","thingDef"),("Pawn","pawnKind"),("Terrain","terrainDef"),("Roof","roofDef")})
+            Point pos=Rotate(local,rotation);pos.Offset(offset);int rot=authoredRotation+rotation;
+            foreach(var(kind,field) in EntryKinds)
             {
                 string id=(string)entry.Element(field);if(string.IsNullOrEmpty(id))continue;
                 if((int?)entry.Element("stackCount") is int stack&&stack!=1)throw new InvalidDataException("编辑器暂不支持堆叠物品数量，未导入该结构。");
@@ -123,7 +128,21 @@ internal static class FrameworkCodec
     }
     internal static Point Position(XElement element)
     {
-        var values=Catalog.Numbers((string)element);if(values.Length!=3||values[1]!=0||values.Any(v=>v!=Math.Truncate(v)))throw new InvalidDataException("位置应为整数 (x,0,z)。");return new((int)values[0],(int)values[2]);
+        string text = (string)element;
+        ReadOnlySpan<char> tuple = text.AsSpan().Trim();
+        if (tuple.Length >= 7 && tuple[0] == '(' && tuple[^1] == ')')
+        {
+            tuple = tuple[1..^1];
+            int left = tuple.IndexOf(','), right = tuple.LastIndexOf(',');
+            const int exactFloatInteger = 1 << 24;
+            if (left >= 0 && right > left &&
+                int.TryParse(tuple[..left], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) &&
+                int.TryParse(tuple[(left + 1)..right], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) && y == 0 &&
+                int.TryParse(tuple[(right + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int z) &&
+                x is >= -exactFloatInteger and <= exactFloatInteger && z is >= -exactFloatInteger and <= exactFloatInteger)
+                return new(x, z);
+        }
+        var values=Catalog.Numbers(text);if(values.Length!=3||values[1]!=0||values.Any(v=>v!=Math.Truncate(v)))throw new InvalidDataException("位置应为整数 (x,0,z)。");return new((int)values[0],(int)values[2]);
     }
     private static void CheckFields(XElement element,params string[] allowed)
     {

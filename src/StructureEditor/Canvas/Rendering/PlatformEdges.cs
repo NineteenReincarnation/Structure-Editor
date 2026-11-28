@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace StructureEditor;
 
@@ -95,7 +97,65 @@ public partial class StructureCanvas
         }
     }
 
-    private void DrawPlatformEdges(Graphics graphics, RectangleF viewport, Point min, Point max, bool faces)
+    private TerrainRaster BuildPlatformRaster(TerrainRasterKey key, List<EdgeSprite> sprites)
+    {
+        List<(CachedTexture Texture, RectangleF Bounds, int Turns)> draws = new(sprites.Count);
+        RectangleF bounds = RectangleF.Empty;
+        foreach (var sprite in sprites)
+        {
+            var texture = SceneTexture(sprite.Texture, 0, terrainTextureRequests);
+            if (texture == null) continue;
+            RectangleF cells = EdgeSpriteBounds(sprite.Cell, texture.Size);
+            draws.Add((texture, cells, sprite.Turns));
+            bounds = bounds.IsEmpty ? cells : RectangleF.Union(bounds, cells);
+        }
+        if (draws.Count == 0) return null;
+
+        float density = Math.Min(key.Density, 2046f / Math.Max(bounds.Width, bounds.Height));
+        int left = (int)MathF.Floor(bounds.Left * density), top = (int)MathF.Floor(bounds.Top * density);
+        int widthPixels = (int)MathF.Ceiling(bounds.Right * density) - left;
+        int heightPixels = (int)MathF.Ceiling(bounds.Bottom * density) - top;
+        Bitmap image = new(widthPixels, heightPixels, PixelFormat.Format32bppPArgb);
+        try
+        {
+            using Graphics graphics = Graphics.FromImage(image);
+            graphics.InterpolationMode = InterpolationMode.Bilinear;
+            foreach (var draw in draws)
+            {
+                var dest = new RectangleF(draw.Bounds.X * density - left, draw.Bounds.Y * density - top,
+                    draw.Bounds.Width * density, draw.Bounds.Height * density);
+                draw.Texture.Draw(bitmap => DrawEdgeSprite(graphics, bitmap, dest, draw.Turns));
+            }
+        }
+        catch { image.Dispose(); throw; }
+        return CacheTerrainRaster(key, image, new(left / density, top / density,
+            widthPixels / density, heightPixels / density));
+    }
+
+    private static RectangleF EdgeSpriteBounds(Point cell, Size size)
+    {
+        float width = Math.Max(1f, (float)size.Width / size.Height);
+        float height = Math.Max(1f, (float)size.Height / size.Width);
+        return new RectangleF(cell.X, 1 - cell.Y - height, width, height);
+    }
+
+    private RectangleF EdgeScreenBounds(RectangleF cells) =>
+        new(Screen(cells.X - .5f, .5f - cells.Y), new(cells.Width * cellSize, cells.Height * cellSize));
+
+    private static void DrawEdgeSprite(Graphics graphics, Bitmap bitmap, RectangleF bounds, int turns)
+    {
+        if (turns == 0) { graphics.DrawImage(bitmap, bounds); return; }
+        PointF topLeft = bounds.Location, topRight = new(bounds.Right, bounds.Top);
+        PointF bottomLeft = new(bounds.Left, bounds.Bottom), bottomRight = new(bounds.Right, bounds.Bottom);
+        graphics.DrawImage(bitmap, turns switch
+        {
+            1 => [topRight, bottomRight, topLeft],
+            2 => [bottomRight, bottomLeft, topRight],
+            _ => [bottomLeft, topLeft, bottomRight]
+        });
+    }
+
+    private void DrawPlatformEdges(Graphics graphics, RectangleF viewport, Point min, Point max, int density, bool faces)
     {
         // Draw northern faces first where tall sprites overlap.
         for (int z = max.Y; z >= min.Y; z--)
@@ -104,26 +164,24 @@ public partial class StructureCanvas
                 Point chunk = new(x, z);
                 if (!index.TerrainChunks.TryGetValue(chunk, out var terrain)) continue;
                 var edges = PlatformEdgesFor(chunk, terrain);
-                foreach (var sprite in faces ? edges.Faces : edges.Rims)
+                var sprites = faces ? edges.Faces : edges.Rims;
+                if (sprites.Count == 0) continue;
+                if (cellSize > 32)
                 {
-                    var cell = ScreenRect(new(sprite.Cell, new Size(1, 1)));
-                    SceneTexture(sprite.Texture, 0)?.Draw(bitmap =>
+                    foreach (var sprite in sprites)
                     {
-                        float width = cell.Width * Math.Max(1f, (float)bitmap.Width / bitmap.Height);
-                        float height = cell.Height * Math.Max(1f, (float)bitmap.Height / bitmap.Width);
-                        RectangleF bounds = new(cell.X, cell.Bottom - height, width, height);
-                        if (!bounds.IntersectsWith(viewport)) return;
-                        PointF topLeft = bounds.Location, topRight = new(bounds.Right, bounds.Top);
-                        PointF bottomLeft = new(bounds.Left, bounds.Bottom), bottomRight = new(bounds.Right, bounds.Bottom);
-                        switch (sprite.Turns)
-                        {
-                            case 1: graphics.DrawImage(bitmap, [topRight, bottomRight, topLeft]); break;
-                            case 2: graphics.DrawImage(bitmap, [bottomRight, bottomLeft, topRight]); break;
-                            case 3: graphics.DrawImage(bitmap, [bottomLeft, topLeft, bottomRight]); break;
-                            default: graphics.DrawImage(bitmap, bounds); break;
-                        }
-                    });
+                        var texture = SceneTexture(sprite.Texture, 0);
+                        if (texture == null) continue;
+                        RectangleF bounds = EdgeScreenBounds(EdgeSpriteBounds(sprite.Cell, texture.Size));
+                        if (bounds.IntersectsWith(viewport))
+                            texture.Draw(bitmap => DrawEdgeSprite(graphics, bitmap, bounds, sprite.Turns));
+                    }
+                    continue;
                 }
+                var key = new TerrainRasterKey(chunk, density, faces ? TerrainLayer.PlatformFace : TerrainLayer.PlatformRim);
+                var raster = FindTerrainRaster(key) ?? BuildPlatformRaster(key, sprites);
+                if (raster == null) continue;
+                DrawTerrainRaster(graphics, raster.Image, EdgeScreenBounds(raster.Cells), viewport);
             }
     }
 }

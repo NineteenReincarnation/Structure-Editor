@@ -29,7 +29,11 @@ public partial class StructureCanvas : Control
     private bool boxAdd;
     private string editLayer;
 
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public Catalog Catalog { get => catalog; set { catalog = value; RebuildIndex(); } }
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public Catalog Catalog
+    {
+        get => catalog;
+        set { if (catalog != value) ClearOverviewSprites(); catalog = value; RebuildIndex(); }
+    }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public StructureDocument Document { get => document; set { document = value; selection.Clear(); Selected = null; RebuildIndex(); } }
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public CatalogItem Brush
     {
@@ -103,11 +107,12 @@ public partial class StructureCanvas : Control
         else origin = new(Width / 2f, Height / 2f);
         Invalidate();
     }
-    private RectangleF VisualBounds(PlacedItem item)
+    private RectangleF VisualBounds(PlacedItem item) => VisualBounds(item, Catalog.Find(item.Kind, item.DefName));
+
+    private RectangleF VisualBounds(PlacedItem item, CatalogItem entry)
     {
         Rectangle cells = StructureDocument.Footprint(item, Catalog);
         RectangleF result = new(cells.Left - .5f, cells.Top - .5f, cells.Width, cells.Height);
-        CatalogItem entry = Catalog.Find(item.Kind, item.DefName);
         if (entry == null || StructureDocument.IsSurface(item.Kind) || item.Kind == "Marker") return result;
         float w = entry.DrawX, h = entry.DrawZ;
         if (item.Rotation % 2 != 0 && entry.Rotatable && entry.GraphicClass != "Graphic_Multi" && !entry.Linked) (w, h) = (h, w);
@@ -118,7 +123,11 @@ public partial class StructureCanvas : Control
     }
     internal RectangleF VisualScreenBounds(PlacedItem item)
     {
-        var bounds = VisualBounds(item); PointF corner = Screen(bounds.Left, bounds.Bottom);
+        return VisualScreenBounds(VisualBounds(item));
+    }
+    private RectangleF VisualScreenBounds(RectangleF bounds)
+    {
+        PointF corner = Screen(bounds.Left, bounds.Bottom);
         return new(corner.X, corner.Y, bounds.Width * cellSize, bounds.Height * cellSize);
     }
     private Rectangle BoundsFor(IEnumerable<PlacedItem> items)
@@ -385,7 +394,7 @@ public partial class StructureCanvas : Control
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        base.OnMouseMove(e); lastMouse = e.Location;
+        base.OnMouseMove(e); Point previousMouse = lastMouse; lastMouse = e.Location;
         if (panning) { origin = new(panOrigin.X + e.X - panStart.X, panOrigin.Y + e.Y - panStart.Y); Invalidate(); return; }
         if (Catalog == null || Document == null) return;
         if (pickingMirrorAxis) { Invalidate(); return; }
@@ -400,6 +409,20 @@ public partial class StructureCanvas : Control
             Invalidate(Rectangle.Union(previous, next));
             return;
         }
+        if (!erasing && !painting && !dragging && !boxing)
+        {
+            lastGrid = grid;
+            if (Tool is CanvasTool.Select or CanvasTool.Hand or CanvasTool.Zoom) return;
+            if (!HasStamp && CanUseGridBrush && MirrorMode == SurfaceMirrorMode.Off &&
+                (Tool is CanvasTool.Place or CanvasTool.Fill || SurfaceStroke.IsDragTool(Tool)))
+            {
+                int size = Tool is CanvasTool.Place or CanvasTool.Line ? SurfaceBrushSize : 1;
+                Point previous = Grid(previousMouse);
+                Invalidate(GridBrushPreviewBounds(previous, size));
+                Invalidate(GridBrushPreviewBounds(grid, size));
+                return;
+            }
+        }
         if (erasing || painting && !HasStamp && Brush?.Kind != "Marker"
             && (StructureDocument.IsSurface(Brush?.Kind) || Brush?.Width == 1 && Brush?.Height == 1)) PaintLine(lastGrid, grid);
         if (dragging && dragOriginal != null)
@@ -408,6 +431,14 @@ public partial class StructureCanvas : Control
             Transform(next, finish: false);
         }
         lastGrid = grid; Invalidate();
+    }
+
+    private Rectangle GridBrushPreviewBounds(Point center, int size)
+    {
+        int radius = size / 2;
+        var bounds = ScreenRect(new(center.X - radius, center.Y - radius, radius * 2 + 1, radius * 2 + 1));
+        bounds.Inflate(2, 2);
+        return Rectangle.Ceiling(bounds);
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {

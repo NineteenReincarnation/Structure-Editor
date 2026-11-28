@@ -11,11 +11,13 @@ public partial class StructureCanvas
     private RectangleF previewBounds;
     private float previewScale;
     private string previewLayers;
+    private readonly HashSet<(string Path, int Rotation)> pasteTextureRequests = new();
     private int pastePreviewBuildCount;
     private void ClearPastePreview()
     {
         previewImage?.Dispose(); previewImage = null;
         previewSource = previewOrder = null; previewLinks = null;
+        pasteTextureRequests.Clear();
     }
     private void PreparePastePreview()
     {
@@ -39,7 +41,7 @@ public partial class StructureCanvas
             using Graphics graphics = Graphics.FromImage(previewImage);
             graphics.Clear(Color.Transparent); graphics.InterpolationMode = InterpolationMode.Bilinear;
             origin = new(2 - previewBounds.Left * cellSize, 2 + previewBounds.Bottom * cellSize);
-            foreach (var item in previewOrder) DrawItem(graphics, item, 1, previewLinks);
+            foreach (var item in previewOrder) DrawItem(graphics, item, 1, previewLinks, pasteTextureRequests);
             pastePreviewBuildCount++;
         }
         finally { origin = previousOrigin; }

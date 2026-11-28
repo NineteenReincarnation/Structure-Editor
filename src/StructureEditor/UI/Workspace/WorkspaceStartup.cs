@@ -19,9 +19,8 @@ public partial class MainForm
         textureRefresh.Tick += (_, _) =>
         {
             if (Interlocked.Exchange(ref pendingTextureRefresh, 0) == 0) return;
-            // Thumbnail refresh is cheap; recreating terrain chunks on
-            // every decoder completion can starve canvas repaints during a
-            // fast drag and leave pale placeholder tiles on screen.
+            // Batched notifications also include palette thumbnails and
+            // building sprites that do not affect cached terrain or paste previews.
             MP_assetView?.RefreshVisible();
             MP_cpMotionView?.RefreshImages();
             if (InRaidRoster) raidRosterView?.RefreshImages();
@@ -30,7 +29,7 @@ public partial class MainForm
             if (lastCanvasTextureRefresh == 0 || now - lastCanvasTextureRefresh >= 220)
             {
                 lastCanvasTextureRefresh = now;
-                canvas.RefreshTextures();
+                canvas.ApplyDecodedTextures();
             }
             else
             {

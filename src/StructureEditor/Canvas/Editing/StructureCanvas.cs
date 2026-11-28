@@ -40,9 +40,24 @@ public partial class StructureCanvas
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool AsyncTextures { get; set; }
     private bool exportingPreview;
-    private CachedTexture SceneTexture(string path, int rotation = 2) =>
-        AsyncTextures && !exportingPreview ? Catalog.Textures?.Request(path, rotation) : Catalog.Textures?.Get(path, rotation);
+    private CachedTexture SceneTexture(string path, int rotation = 2,
+        HashSet<(string Path, int Rotation)> waiting = null)
+    {
+        if (!AsyncTextures || exportingPreview) return Catalog.Textures?.Get(path, rotation);
+        var texture = Catalog.Textures?.Request(path, rotation);
+        if (texture == null && !string.IsNullOrWhiteSpace(path)) waiting?.Add((path, rotation));
+        return texture;
+    }
     public void RefreshTextures() { ClearTerrainCache(); ClearPastePreview(); Invalidate(); }
+    internal void ApplyDecodedTextures()
+    {
+        if (Catalog?.Textures is { } textures)
+        {
+            if (terrainTextureRequests.Any(textures.IsReady)) ClearTerrainCache();
+            if (pasteTextureRequests.Any(textures.IsReady)) ClearPastePreview();
+        }
+        Invalidate();
+    }
     private List<PlacedItem> solids = new();
     private bool solidDirty = true;
     private void MarkChanged(PlacedItem item)
@@ -283,21 +298,19 @@ public partial class StructureCanvas
         if (VisibleLayers.Contains("Terrain"))
         {
             int quality = cellSize <= 4 ? 4 : cellSize <= 8 ? 8 : cellSize <= 16 ? 16 : 32;
+            int edgeDensity = Math.Max(16, quality);
             Point a = Grid(Point.Round(new(viewport.Left, viewport.Bottom))), b = Grid(Point.Round(new(viewport.Right, viewport.Top)));
             Point min = StructureIndex.Chunk(new(a.X - 1, a.Y - 1)), max = StructureIndex.Chunk(new(b.X + 1, b.Y + 1));
             if (ShowPlatformEdges)
-                DrawPlatformEdges(g, viewport, min, StructureIndex.Chunk(new(b.X + 1, b.Y + 2)), faces: true);
+                DrawPlatformEdges(g, viewport, min, StructureIndex.Chunk(new(b.X + 1, b.Y + 2)), edgeDensity, faces: true);
             for (int z = min.Y; z <= max.Y; z++) for (int x = min.X; x <= max.X; x++)
             {
                 Point chunk = new(x, z); if (!index.TerrainChunks.ContainsKey(chunk)) continue;
                 var dest = ScreenRect(new(x * StructureIndex.ChunkSize, z * StructureIndex.ChunkSize, StructureIndex.ChunkSize, StructureIndex.ChunkSize));
                 if (!dest.IntersectsWith(viewport)) continue;
-                Bitmap tile = TerrainChunk(chunk, quality);
-                if (cellSize == quality && dest.X == MathF.Truncate(dest.X) && dest.Y == MathF.Truncate(dest.Y))
-                    g.DrawImageUnscaled(tile, (int)dest.X, (int)dest.Y);
-                else g.DrawImage(tile, dest);
+                DrawTerrainRaster(g, TerrainChunk(chunk, quality), dest, viewport);
             }
-            if (ShowPlatformEdges) DrawPlatformEdges(g, viewport, min, max, faces: false);
+            if (ShowPlatformEdges) DrawPlatformEdges(g, viewport, min, max, edgeDensity, faces: false);
         }
         if (drawSolids)
         {
@@ -322,9 +335,9 @@ public partial class StructureCanvas
             if (!roofDrawn && item.Kind == "Marker") { DrawRoofOverlay(g, viewport); roofDrawn = true; }
             if (!VisibleLayers.Contains(item.Kind) || removals.Contains(item)) continue;
             var entry = Catalog.Find(item.Kind, item.DefName);
-            var box = ScreenRect(StructureDocument.Footprint(item, Catalog));
-            box.Inflate((Math.Max(entry?.DrawX ?? 1, entry?.TopSize ?? 1) + Math.Abs(entry?.OffsetX ?? 0)) * cellSize,
-                (Math.Max(entry?.DrawZ ?? 1, entry?.TopSize ?? 1) + Math.Abs(entry?.OffsetZ ?? 0)) * cellSize);
+            var box = VisualScreenBounds(VisualBounds(item, entry));
+            float margin = item.Kind == "Marker" ? cellSize : 2;
+            box.Inflate(margin, margin);
             if (box.IntersectsWith(viewport))
             {
                 DrawItem(g, item);
@@ -337,7 +350,8 @@ public partial class StructureCanvas
         }
         if (!roofDrawn) DrawRoofOverlay(g, viewport);
     }
-    private void DrawItem(Graphics g, PlacedItem item, float alpha = 1, StructureIndex linkedIndex = null)
+    private void DrawItem(Graphics g, PlacedItem item, float alpha = 1, StructureIndex linkedIndex = null,
+        HashSet<(string Path, int Rotation)> waiting = null)
     {
         linkedIndex ??= index;
         CatalogItem entry = Catalog.Find(item.Kind, item.DefName);
@@ -352,7 +366,7 @@ public partial class StructureCanvas
         }
         string texturePath = Catalog.TextureFor(entry, item.Stuff);
         Color color = item.Stuff == null ? entry.Color : Catalog.MaterialColor(item.Stuff, entry.Color);
-        var texture = SceneTexture(texturePath, item.Rotation);
+        var texture = SceneTexture(texturePath, item.Rotation, waiting);
         if (texture?.Draw(bitmap => DrawItemSprite(g, item, linkedIndex, entry, texturePath, bitmap, center, color, alpha)) != true)
         {
             DrawTexturePlaceholder(g, ScreenRect(rect), color, alpha);
@@ -361,7 +375,7 @@ public partial class StructureCanvas
         if (!string.IsNullOrEmpty(entry.TopTexture) && entry.TopSize > 0)
         {
             // Finish reading the body texture before acquiring the turret top.
-            SceneTexture(entry.TopTexture)?.Draw(top =>
+            SceneTexture(entry.TopTexture, waiting: waiting)?.Draw(top =>
             {
                 GraphicsState state = g.Save();
                 g.TranslateTransform(center.X, center.Y);
@@ -406,10 +420,18 @@ public partial class StructureCanvas
             source = LinkedGraphics.GraphicSource(entry, texture, texturePath, neighbors);
         }
         float w = item.Kind == "Terrain" ? 1 : entry.DrawX, h = item.Kind == "Terrain" ? 1 : entry.DrawZ;
-        GraphicsState state = g.Save();
-        g.TranslateTransform(center.X + entry.OffsetX * cellSize, center.Y - entry.OffsetZ * cellSize);
-        if (entry.GraphicClass != "Graphic_Multi" && entry.Rotatable && !entry.Linked) g.RotateTransform(item.Rotation * 90);
-        DrawTinted(g, texture, new(-w * cellSize / 2, -h * cellSize / 2, w * cellSize, h * cellSize), source, color, alpha); g.Restore(state);
+        float x = center.X + entry.OffsetX * cellSize, y = center.Y - entry.OffsetZ * cellSize;
+        float width = w * cellSize, height = h * cellSize;
+        bool rotate = item.Rotation != 0 && entry.GraphicClass != "Graphic_Multi" && entry.Rotatable && !entry.Linked;
+        RectangleF bounds = new(x - width / 2, y - height / 2, width, height);
+        if (rotate || cellSize > 24 || alpha != 1 || !DrawOverviewSprite(g, texture, source, bounds, color))
+        {
+            GraphicsState state = g.Save();
+            g.TranslateTransform(x, y);
+            if (rotate) g.RotateTransform(item.Rotation * 90);
+            DrawTinted(g, texture, new(-width / 2, -height / 2, width, height), source, color, alpha);
+            g.Restore(state);
+        }
         if (entry.Linked && entry.LinkType == "CornerFiller")
         {
             // Native Graphic_LinkedCornerFiller covers only fully surrounded corners.
@@ -444,5 +466,9 @@ public partial class StructureCanvas
         finally { exportingPreview = false; cellSize = savedSize; origin = savedOrigin; ClearTerrainCache(); }
         return output;
     }
-    protected override void Dispose(bool disposing) { if (disposing) { ClearTerrainCache(); ClearPastePreview(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { ClearTerrainCache(); ClearPastePreview(); ClearOverviewSprites(); }
+        base.Dispose(disposing);
+    }
 }

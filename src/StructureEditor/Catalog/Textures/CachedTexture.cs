@@ -6,6 +6,7 @@ internal sealed class CachedTexture(Bitmap bitmap) : IDisposable
 {
     private readonly object gate = new();
     private Bitmap image = bitmap;
+    internal Size Size { get; } = bitmap.Size;
 
     internal bool Draw(Action<Bitmap> draw)
     {

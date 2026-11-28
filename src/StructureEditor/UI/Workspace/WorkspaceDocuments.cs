@@ -177,7 +177,7 @@ public partial class MainForm
                 ((session == activeDocument ? dirty : session.Dirty) ? " *" : ""),
                 session == activeDocument)).ToArray());
     }
-    internal void SwitchWorkspaceDocument(WorkspaceDocument session)
+    internal void SwitchWorkspaceDocument(WorkspaceDocument session, bool persist = true)
     {
         namingSwitchDelay.Stop();
         if (session == activeDocument) return;
@@ -197,7 +197,7 @@ public partial class MainForm
             RefreshDocumentTabs();
         }
         finally { switchingDocument = false; }
-        PersistWorkspace();
+        if (persist) PersistWorkspace();
     }
     internal void AddWorkspaceDocument(StructureDocument opened, string path = null, bool prepared = false)
     {
@@ -206,7 +206,7 @@ public partial class MainForm
         if (currentFile == null && !dirty && document.Items.Count == 0 && (activeDocument.Prepared || documents.Count == 1 && document.DefName == "SE_NewStructure"))
         { documentBar.Items.Remove(activeDocument.Tab); activeDocument.Tab.Dispose(); documents.Remove(activeDocument); }
         var session = new WorkspaceDocument { Document = opened, File = path, SourceFile = path, SourceId = opened.DefName, SaveDirectory = Program.Paths.SaveDirectory, Prepared = prepared };
-        documents.Add(session); AddDocumentTab(session); SwitchWorkspaceDocument(session);
+        documents.Add(session); AddDocumentTab(session); SwitchWorkspaceDocument(session, persist: false);
         if (path != null) RememberDocument(path);
         PersistWorkspace();
     }
@@ -227,7 +227,7 @@ public partial class MainForm
     {
         EnsureWorkspaceDocument(); if (!AskSave()) return;
         var closing = activeDocument; int index = documents.IndexOf(closing);
-        if (documents.Count > 1) SwitchWorkspaceDocument(documents[index == 0 ? 1 : index - 1]);
+        if (documents.Count > 1) SwitchWorkspaceDocument(documents[index == 0 ? 1 : index - 1], persist: false);
         documents.Remove(closing); documentBar.Items.Remove(closing.Tab); closing.Tab.Dispose();
         MP_CenterDocumentBar(); RefreshDocumentTabs();
         if (documents.Count == 0)

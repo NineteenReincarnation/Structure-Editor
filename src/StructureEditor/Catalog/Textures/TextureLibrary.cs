@@ -113,6 +113,8 @@ public class TextureLibrary : IDisposable
     {
         lock (sync) return disposed ? null : GetCore(path, rotation);
     }
+    internal bool IsReady((string Path, int Rotation) request) => readyRequests.ContainsKey(request);
+
     // Painting never waits for disk access, decompression or the decoder's first JIT.
     internal CachedTexture Request(string path, int rotation = 2)
     {

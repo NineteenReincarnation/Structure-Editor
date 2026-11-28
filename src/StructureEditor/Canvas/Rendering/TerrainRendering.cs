@@ -9,10 +9,13 @@ public partial class StructureCanvas
     private const int TerrainCacheBudget = 96 * 1024 * 1024;
     private const int TerrainTileBudget = 12 * 1024 * 1024;
     private static readonly int[] TerrainDensities = [4, 8, 16, 32];
-    private sealed record TerrainRaster((Point Chunk, int Density) Key, Bitmap Image, int ByteCount);
-    private readonly Dictionary<(Point Chunk, int Density), LinkedListNode<TerrainRaster>> terrainCache = new();
+    private enum TerrainLayer { Surface, PlatformFace, PlatformRim }
+    private readonly record struct TerrainRasterKey(Point Chunk, int Density, TerrainLayer Layer);
+    private sealed record TerrainRaster(TerrainRasterKey Key, Bitmap Image, int ByteCount, RectangleF Cells);
+    private readonly Dictionary<TerrainRasterKey, LinkedListNode<TerrainRaster>> terrainCache = new();
     private readonly LinkedList<TerrainRaster> terrainAge = new();
     private readonly Dictionary<(string Def, string Stuff, int Rotation, int Mask, int Density), int[]> terrainTiles = new();
+    private readonly HashSet<(string Path, int Rotation)> terrainTextureRequests = new();
     private int terrainCacheBytes;
     private int terrainTileBytes;
     public int TerrainCacheBuildCount { get; private set; }
@@ -23,6 +26,7 @@ public partial class StructureCanvas
         terrainCache.Clear();
         terrainAge.Clear();
         terrainTiles.Clear();
+        terrainTextureRequests.Clear();
         terrainCacheBytes = 0;
         terrainTileBytes = 0;
     }
@@ -44,28 +48,48 @@ public partial class StructureCanvas
         for (int z = min.Y; z <= max.Y; z++)
             for (int x = min.X; x <= max.X; x++)
             {
-                platformEdgeChunks.Remove(new(x, z));
+                Point chunk = new(x, z);
+                bool hasEdges = platformEdgeChunks.Remove(chunk);
                 foreach (int density in TerrainDensities)
-                    if (terrainCache.TryGetValue((new(x, z), density), out var stale)) EvictTerrain(stale);
+                {
+                    EvictTerrain(new TerrainRasterKey(chunk, density, TerrainLayer.Surface));
+                    if (!hasEdges) continue;
+                    EvictTerrain(new TerrainRasterKey(chunk, density, TerrainLayer.PlatformFace));
+                    EvictTerrain(new TerrainRasterKey(chunk, density, TerrainLayer.PlatformRim));
+                }
             }
+    }
+
+    private void EvictTerrain(TerrainRasterKey key)
+    {
+        if (terrainCache.TryGetValue(key, out var stale)) EvictTerrain(stale);
+    }
+
+    private TerrainRaster FindTerrainRaster(TerrainRasterKey key)
+    {
+        if (!terrainCache.TryGetValue(key, out var cached)) return null;
+        terrainAge.Remove(cached);
+        terrainAge.AddLast(cached);
+        return cached.Value;
+    }
+
+    private TerrainRaster CacheTerrainRaster(TerrainRasterKey key, Bitmap image, RectangleF cells = default)
+    {
+        int bytes = image.Width * image.Height * sizeof(int);
+        while (terrainCacheBytes + bytes > TerrainCacheBudget && terrainAge.First != null)
+            EvictTerrain(terrainAge.First);
+        terrainCacheBytes += bytes;
+        var raster = new TerrainRaster(key, image, bytes, cells);
+        terrainCache.Add(key, terrainAge.AddLast(raster));
+        return raster;
     }
 
     private Bitmap TerrainChunk(Point chunk, int density)
     {
-        var key = (chunk, density);
-        if (terrainCache.TryGetValue(key, out var cached))
-        {
-            terrainAge.Remove(cached);
-            terrainAge.AddLast(cached);
-            return cached.Value.Image;
-        }
-
+        var key = new TerrainRasterKey(chunk, density, TerrainLayer.Surface);
+        if (FindTerrainRaster(key) is { } cached) return cached.Image;
         int pixelWidth = StructureIndex.ChunkSize * density;
         int pixelCount = pixelWidth * pixelWidth;
-        int bytes = pixelCount * sizeof(int);
-        while (terrainCacheBytes + bytes > TerrainCacheBudget && terrainAge.First != null)
-            EvictTerrain(terrainAge.First);
-
         int[] pixels = ArrayPool<int>.Shared.Rent(pixelCount);
         Bitmap image = new(pixelWidth, pixelWidth, PixelFormat.Format32bppPArgb);
         try
@@ -86,9 +110,24 @@ public partial class StructureCanvas
         finally { ArrayPool<int>.Shared.Return(pixels); }
 
         TerrainCacheBuildCount++;
-        terrainCacheBytes += bytes;
-        terrainCache.Add(key, terrainAge.AddLast(new TerrainRaster(key, image, bytes)));
-        return image;
+        return CacheTerrainRaster(key, image).Image;
+    }
+
+    private static void DrawTerrainRaster(Graphics graphics, Bitmap image, RectangleF bounds, RectangleF viewport)
+    {
+        RectangleF visible = RectangleF.Intersect(bounds, viewport);
+        if (visible.Width <= 0 || visible.Height <= 0) return;
+        if (bounds.Width == image.Width && bounds.Height == image.Height &&
+            bounds.X == MathF.Truncate(bounds.X) && bounds.Y == MathF.Truncate(bounds.Y))
+            graphics.DrawImageUnscaled(image, (int)bounds.X, (int)bounds.Y);
+        else if (visible.Width * visible.Height < bounds.Width * bounds.Height * .5f)
+        {
+            float x = image.Width / bounds.Width, y = image.Height / bounds.Height;
+            RectangleF source = new((visible.X - bounds.X) * x, (visible.Y - bounds.Y) * y,
+                visible.Width * x, visible.Height * y);
+            graphics.DrawImage(image, visible, source, GraphicsUnit.Pixel);
+        }
+        else graphics.DrawImage(image, bounds);
     }
 
     private int[] TerrainTile(PlacedItem item, int density)
@@ -105,7 +144,7 @@ public partial class StructureCanvas
             graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
             string path = entry == null ? null : Catalog.TextureFor(entry, item.Stuff);
             Color tint = entry == null ? Color.White : item.Stuff == null ? entry.Color : Catalog.MaterialColor(item.Stuff, entry.Color);
-            if (SceneTexture(path, item.Rotation)?.Draw(bitmap =>
+            if (SceneTexture(path, item.Rotation, terrainTextureRequests)?.Draw(bitmap =>
                 DrawTinted(graphics, bitmap, new(0, 0, density, density),
                     LinkedGraphics.GraphicSource(entry, bitmap, path, mask), tint, 1)) != true)
             {

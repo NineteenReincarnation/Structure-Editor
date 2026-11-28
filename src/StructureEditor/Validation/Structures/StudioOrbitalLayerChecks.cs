@@ -18,13 +18,13 @@ internal static class StudioOrbitalLayerChecks
                     layout.Items.Add(new() { Kind = "Terrain", DefName = platform.DefName, X = x, Z = z });
 
         using var canvas = new BrushCheckCanvas { Catalog = catalog, Document = layout, Size = new(640, 560), ShowGrid = false };
-        canvas.RestoreView(new(320, 330), 48);
+        canvas.RestoreView(new(320, 330), 32);
         using var before = new Bitmap(canvas.Width, canvas.Height);
         canvas.Render(before);
         Point hole = canvas.ClientFromCell(new(1, 0));
         Point deck = canvas.ClientFromCell(new(1, 1));
-        var holeTop = new Rectangle(hole.X - 20, hole.Y - 22, 40, 26);
-        var deckBottom = new Rectangle(deck.X - 20, deck.Y + 10, 40, 13);
+        var holeTop = new Rectangle(hole.X - 12, hole.Y - 14, 24, 18);
+        var deckBottom = new Rectangle(deck.X - 12, deck.Y + 6, 24, 9);
         bool Differs(Bitmap a, Bitmap b, Rectangle area)
         {
             for (int y = area.Top; y < area.Bottom; y++)
@@ -40,6 +40,11 @@ internal static class StudioOrbitalLayerChecks
         need(Differs(before, flat, holeTop), "The native platform face hangs into the open notch");
 
         canvas.ShowPlatformEdges = true;
+        int rasterBuilds = canvas.TerrainCacheBuildCount;
+        canvas.ApplyDecodedTextures();
+        using (var refreshed = new Bitmap(canvas.Width, canvas.Height)) canvas.Render(refreshed);
+        need(canvas.TerrainCacheBuildCount == rasterBuilds,
+            "A texture notification without a pending terrain dependency reuses the terrain raster");
         canvas.Brush = space;
         canvas.PaintRectangle(new(1, 0, 1, 1));
         canvas.Brush = null;
